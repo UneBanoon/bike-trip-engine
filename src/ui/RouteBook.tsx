@@ -3,7 +3,7 @@ import type { Plan } from '../engine/planner';
 import type { Trip } from '../engine/types';
 import ProfileChart from './ProfileChart';
 import { dayExtras } from '../engine/extras';
-import { clock } from '../engine/sun';
+import { clock, hoursText } from '../engine/sun';
 
 export default function RouteBook({ trip, plan }: { trip: Trip; plan: Plan }) {
   const first = plan.days[0];
@@ -32,13 +32,11 @@ export default function RouteBook({ trip, plan }: { trip: Trip; plan: Plan }) {
         <ul className="glance">
           {(() => {
             const camp = plan.days.slice(0, -1).filter((d) => d.endServices.camp && !d.endServices.hotel).length;
-            const dark = extras.filter((x) => x.light.afterDark).length;
             const gap = Math.max(0, ...plan.days.map((d) => d.longestGapKm));
             const paved = plan.days.filter((d) => d.pavedPct != null);
             const out: string[] = [];
             if (paved.length) out.push(`About ${Math.round((paved.reduce((a, d) => a + (d.pavedPct ?? 0) * d.km, 0) / paved.reduce((a, d) => a + d.km, 0)) * 100)}% paved.`);
             if (camp) out.push(`${camp} night${camp > 1 ? 's' : ''} where the only listed bed is a campsite.`);
-            if (dark) out.push(`${dark} day${dark > 1 ? 's finish' : ' finishes'} after dark at your set-off time.`);
             if (gap > 60) out.push(`Longest stretch with no water or food listed: ${Math.round(gap)} km.`);
             return out.map((t) => <li key={t}>{t}</li>);
           })()}
@@ -79,10 +77,7 @@ export default function RouteBook({ trip, plan }: { trip: Trip; plan: Plan }) {
               </div>
               <div className="stage-stats">
                 <span>☀️ Sunrise {clock(extras[i].light.sunrise)}, sunset {clock(extras[i].light.sunset)}</span>
-                <span className={extras[i].light.afterDark ? 'warn' : ''}>
-                  🏁 Finish about {clock(extras[i].light.finishMin)} leaving at {clock(extras[i].light.startMin)}
-                  {extras[i].light.afterDark ? ', after dark' : ''}
-                </span>
+                <span>🕒 {hoursText(extras[i].light.hours)} of daylight</span>
                 {extras[i].highM >= 2500 && <span>⛰️ High point {int(extras[i].highM)} m</span>}
               </div>
             </div>
@@ -114,7 +109,6 @@ export default function RouteBook({ trip, plan }: { trip: Trip; plan: Plan }) {
               </p>
             )}
             {d.bailout && <p><b>Bail-out:</b> {d.bailout.name}, {km1(d.bailout.savedKm)} km before the end of the day.</p>}
-            {d.overLimit.length > 0 && <p className="warn">This day is over your {d.overLimit.join(' and ')} limit.</p>}
             {d.restAfter && <p><b>Rest day</b> in {d.endName} after this stage.</p>}
           </section>
         );
