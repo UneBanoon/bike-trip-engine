@@ -217,13 +217,6 @@ export function mergeStops(p: Profile, existing: Stop[], found: Stop[]): { stops
   return { stops: sortStops(stops), added, updated };
 }
 
-export interface FetchResult {
-  elements: OsmElement[];
-  failedChunks: number;
-  totalChunks: number;
-  lastError: string | null;
-}
-
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Pull a readable message out of an Overpass error page (HTML or XML). */
@@ -233,78 +226,53 @@ export function overpassErrorText(body: string): string {
   return raw.replace(/\s+/g, ' ').trim().slice(0, 160) || 'empty answer';
 }
 
+class OverpassError extends Error {
+  constructor(message: string, readonly busy: boolean) {
+    super(message);
+  }
+}
+
 async function queryOnce(url: string, query: string): Promise<OsmElement[]> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 70000);
   try {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: `data=${encodeURIComponent(query)}`,
-      signal: ctrl.signal,
-    });
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: `data=${encodeURIComponent(query)}`,
+        signal: ctrl.signal,
+      });
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') throw new OverpassError('the server took too long', true);
+      // Browsers hide the reason, but this is almost always the server turning the
+      // request away (too many requests recently) or an ad blocker stopping it.
+      throw new OverpassError('the server turned the request away, usually because of too many requests in a short time', true);
+    }
     const text = await res.text();
-    if (!res.ok) throw new Error(`${res.status === 429 ? 'busy (too many requests)' : `error ${res.status}`}: ${overpassErrorText(text)}`);
+    if (!res.ok) {
+      const busy = res.status === 429 || res.status === 504 || res.status === 503;
+      throw new OverpassError(`${res.status === 429 ? 'too many requests' : `error ${res.status}`}: ${overpassErrorText(text)}`, busy);
+    }
     let json: { elements?: OsmElement[]; remark?: string };
     try {
       json = JSON.parse(text);
     } catch {
-      throw new Error(overpassErrorText(text));
+      throw new OverpassError(overpassErrorText(text), true);
     }
-    if (json.remark && /error|timed out|out of memory/i.test(json.remark)) throw new Error(json.remark);
+    if (json.remark && /error|timed out|out of memory/i.test(json.remark)) throw new OverpassError(json.remark, /timed out|memory/i.test(json.remark));
     return json.elements ?? [];
   } finally {
     clearTimeout(timer);
   }
 }
 
-/**
- * Query Overpass in short sections of route. Each section is retried on the
- * other servers with a pause, and split in half if it still fails, so one
- * slow area does not sink the whole lookup.
- */
-export async function fetchPlaces(
-  p: Profile,
-  onProgress?: (done: number, total: number) => void,
-  opts: { mode?: LookupMode; fromKm?: number; toKm?: number } = {},
-): Promise<FetchResult> {
-  const mode = opts.mode ?? 'stays';
-  const chunks = mode === 'towns' ? routeChunks(p, 3, 200, opts.fromKm, opts.toKm) : routeChunks(p, 1, 60, opts.fromKm, opts.toKm);
-  const seen = new Map<string, OsmElement>();
-  let failed = 0;
-  let lastError: string | null = null;
-
-  async function run(coords: string, depth: number): Promise<boolean> {
-    for (let attempt = 0; attempt < OVERPASS_URLS.length * 2; attempt++) {
-      const url = OVERPASS_URLS[attempt % OVERPASS_URLS.length];
-      try {
-        for (const e of await queryOnce(url, overpassQuery(coords, mode))) seen.set(`${e.type}${e.id}`, e);
-        return true;
-      } catch (e) {
-        lastError = (e as Error).name === 'AbortError' ? 'the server took too long' : (e as Error).message;
-        if (attempt >= OVERPASS_URLS.length - 1) await sleep(2000 * (attempt + 1));
-      }
-    }
-    const pts = coords.split(',');
-    if (depth < 2 && pts.length >= 8) {
-      const half = Math.floor(pts.length / 4) * 2; // keep lat,lon pairs together
-      const a = await run(pts.slice(0, half + 2).join(','), depth + 1);
-      const b = await run(pts.slice(half).join(','), depth + 1);
-      return a && b;
-    }
-    return false;
-  }
-
-  for (let i = 0; i < chunks.length; i++) {
-    onProgress?.(i, chunks.length);
-    if (!(await run(chunks[i], 0))) failed++;
-  }
-  onProgress?.(chunks.length, chunks.length);
-  if (failed === chunks.length) {
-    throw new Error(`Could not reach OpenStreetMap: ${lastError ?? 'network error'}. Try again in a few minutes.`);
-  }
-  return { elements: [...seen.values()], failedChunks: failed, totalChunks: chunks.length, lastError };
-}
+/** When each server may be asked again, after it said it was busy. */
+const coolUntil = new Map<string, number>();
+/** Only one request at a time, from the whole app, so we never pile onto the free servers. */
+let lane: Promise<unknown> = Promise.resolve();
+let lastSent = 0;
 
 /** Route points between two positions, for one Overpass polyline. */
 export function rangeCoords(p: Profile, fromKm: number, toKm: number, everyKm: number): string {
@@ -355,26 +323,43 @@ function serverName(url: string): string {
   return new URL(url).hostname.replace(/^www\./, '');
 }
 
-async function queryWithRetry(q: string): Promise<OsmElement[]> {
+function queryWithRetry(q: string): Promise<OsmElement[]> {
+  const run = lane.then(() => queryQueued(q));
+  lane = run.catch(() => undefined);
+  return run;
+}
+
+async function queryQueued(q: string): Promise<OsmElement[]> {
   let lastErr = 'network error';
-  const tries = OVERPASS_URLS.length * 2;
+  const tries = 8;
   for (let attempt = 0; attempt < tries; attempt++) {
-    const url = OVERPASS_URLS[attempt % OVERPASS_URLS.length];
+    // Pick the first server that is not cooling down; if all are, wait for the soonest.
+    const now = Date.now();
+    const ready = OVERPASS_URLS.filter((u) => (coolUntil.get(u) ?? 0) <= now);
+    let url = ready[0];
+    if (!url) {
+      url = [...OVERPASS_URLS].sort((a, b) => (coolUntil.get(a) ?? 0) - (coolUntil.get(b) ?? 0))[0];
+      for (let left = Math.ceil(((coolUntil.get(url) ?? 0) - Date.now()) / 1000); left > 0; left--) {
+        say(`All OpenStreetMap servers are busy (${lastErr.slice(0, 70)}). Trying again in ${left} s…`);
+        await sleep(1000);
+      }
+    }
+    const gap = 1500 - (Date.now() - lastSent);
+    if (gap > 0) await sleep(gap);
+    lastSent = Date.now();
     say(`Waiting for the OpenStreetMap server (${serverName(url)})${attempt ? `, try ${attempt + 1} of ${tries}` : ''}…`);
     try {
       const els = await queryOnce(url, q);
       say(`Got ${els.length} places back. Placing them on the route…`);
       return els;
     } catch (e) {
-      lastErr = (e as Error).name === 'AbortError' ? 'the server took too long' : (e as Error).message;
-      if (attempt >= OVERPASS_URLS.length - 1) {
-        const wait = 2500 * (attempt + 1);
-        say(`${serverName(url)} didn't answer (${lastErr.slice(0, 60)}). Trying again in ${Math.round(wait / 1000)} s…`);
-        await sleep(wait);
-      } else {
-        say(`${serverName(url)} is busy. Trying another server…`);
-      }
+      const err = e as OverpassError;
+      lastErr = err.message;
+      // Busy servers rest longer each time they refuse.
+      const rest = err.busy ? Math.min(60000, 15000 * 2 ** Math.floor(attempt / OVERPASS_URLS.length)) : 5000;
+      coolUntil.set(url, Date.now() + rest);
+      say(`${serverName(url)} didn't answer (${lastErr.slice(0, 70)}). Trying another server…`);
     }
   }
-  throw new Error(`Could not reach OpenStreetMap: ${lastErr}`);
+  throw new Error(`Could not reach OpenStreetMap: ${lastErr}. Wait a minute and press "Find places to stay again".`);
 }
