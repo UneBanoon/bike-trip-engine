@@ -77,11 +77,6 @@ export interface PlanSettings {
   breakPct: number; // extra % of ride time for stops
   endAt: ServiceKey[]; // a day should end at a stop with any of these
   v?: number; // settings version
-  gravelPct?: number; // extra time on unpaved surfaces, % (default 15)
-  altitude?: boolean; // slow down above 1,500 m (default on)
-  maxHours?: number | null; // longest day you'll accept, incl. breaks
-  maxClimb?: number | null; // most climbing you'll accept in a day (m)
-  startTime?: string; // when you start riding, HH:MM (default 08:00)
 }
 
 export interface DayOverride {

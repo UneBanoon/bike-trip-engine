@@ -45,17 +45,23 @@ export function clock(min: number | null): string {
 export interface DayLight {
   sunrise: number | null;
   sunset: number | null;
-  startMin: number;
-  finishMin: number;
-  afterDark: boolean;
-  spareMin: number | null; // minutes between finishing and sunset
+  hours: number | null; // daylight hours; null in polar day or night
 }
 
-/** Daylight at the end of a day, given when you set off and how long the day takes with breaks. */
-export function dayLight(dateIso: string, lat: number, lon: number, utcOffsetH: number, startTime: string | undefined, daySec: number): DayLight {
+/** Sunrise, sunset and hours of daylight at a place on a date. */
+export function dayLight(dateIso: string, lat: number, lon: number, utcOffsetH: number): DayLight {
   const { sunrise, sunset } = sunTimes(dateIso, lat, lon, utcOffsetH);
-  const startMin = parseClock(startTime);
-  const finishMin = startMin + daySec / 60;
-  const spareMin = sunset == null ? null : sunset - finishMin;
-  return { sunrise, sunset, startMin, finishMin, afterDark: spareMin != null && spareMin < 0, spareMin };
+  return { sunrise, sunset, hours: sunrise == null || sunset == null ? null : (sunset - sunrise) / 60 };
+}
+
+/** "11 h 52 min" */
+export function hoursText(hours: number | null): string {
+  if (hours == null) return '–';
+  let h = Math.floor(hours);
+  let m = Math.round((hours - h) * 60);
+  if (m === 60) {
+    h++;
+    m = 0;
+  }
+  return `${h} h ${String(m).padStart(2, '0')} min`;
 }

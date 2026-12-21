@@ -76,43 +76,6 @@ export default function SettingsPanel({ trip, plan, onChange, onAddWaypoints, on
           ({km1(100 / mPerKm)} km per 100 m). 1.00 matches your past rides.
         </small>
       </label>
-      <div className="row two">
-        <label className="field">
-          <span>Flat speed <small>(km/h)</small></span>
-          <input type="number" step={0.5} min={5} max={45} value={s.flatSpeedKmh} onChange={(e) => set({ flatSpeedKmh: Number(e.target.value) || 20 })} />
-        </label>
-        <label className="field">
-          <span>Breaks <small>(% of ride)</small></span>
-          <input type="number" step={5} min={0} max={200} value={s.breakPct} onChange={(e) => set({ breakPct: Number(e.target.value) || 0 })} />
-        </label>
-      </div>
-      <label className="field">
-        <span>Gravel slows me by <small>(% extra time on unpaved roads)</small></span>
-        <input type="number" min={0} max={100} step={5} value={s.gravelPct ?? 15} onChange={(e) => set({ gravelPct: Math.max(0, Number(e.target.value) || 0) })} />
-        {trip.surface ? null : <small className="hint">Road surfaces are filled in when you complete the plan.</small>}
-      </label>
-      <div className="field">
-        <span>Daily limits <small>(leave blank for none)</small></span>
-        <div className="limits">
-          <label>
-            Set off at
-            <input type="time" value={s.startTime ?? '08:00'} onChange={(e) => set({ startTime: e.target.value || '08:00' })} />
-          </label>
-          <label>
-            Max hours a day
-            <input type="number" min={2} max={16} step={0.5} placeholder="none" value={s.maxHours ?? ''} onChange={(e) => set({ maxHours: Number(e.target.value) || undefined })} />
-          </label>
-          <label>
-            Max climb a day (m)
-            <input type="number" min={200} step={100} placeholder="none" value={s.maxClimb ?? ''} onChange={(e) => set({ maxClimb: Number(e.target.value) || undefined })} />
-          </label>
-        </div>
-        <label className="check">
-          <input type="checkbox" checked={s.altitude ?? true} onChange={(e) => set({ altitude: e.target.checked })} />
-          Slow down at altitude <small>(about 7% more effort per 1,000 m above 1,500 m)</small>
-        </label>
-        <small className="hint">Hours include breaks. Days that finish after sunset are flagged.</small>
-      </div>
       <div className="field">
         <span>End each day where there is</span>
         <div className="chips">

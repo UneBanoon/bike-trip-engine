@@ -81,7 +81,7 @@ export default function App() {
     const timer = setTimeout(() => {
       lastAutoSearch.current = key;
       findDayEnds(id);
-    }, 1200);
+    }, 2000);
     return () => clearTimeout(timer);
   }, [unsearchedEnds, finding, findingDay]); // eslint-disable-line react-hooks/exhaustive-deps
 

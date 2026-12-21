@@ -205,11 +205,8 @@ describe('road surface', () => {
     const sh = surfaceShare(profile, surf, 0, 200);
     expect(sh.paved).toBeCloseTo(0.5, 1);
     expect(sh.unpaved).toBeCloseTo(0.5, 1);
-    // Gravel makes the unpaved half count for more effort.
-    const flat = planTrip(profile, ensureEnds(profile, []), { ...settings, dayCount: 1 }, [], DEFAULT_MODEL);
-    const rough = planTrip(profile, ensureEnds(profile, []), { ...settings, dayCount: 1, gravelPct: 20 }, [], DEFAULT_MODEL, surf);
-    expect(rough.totalEffort - flat.totalEffort).toBeCloseTo(20, 0);
-    expect(rough.days[0].pavedPct).toBeCloseTo(0.5, 1);
+    const plan = planTrip(profile, ensureEnds(profile, []), { ...settings, dayCount: 1 }, [], DEFAULT_MODEL, surf);
+    expect(plan.days[0].pavedPct).toBeCloseTo(0.5, 1);
   });
 });
 

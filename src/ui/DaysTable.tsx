@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { dayGpx, download, safeName } from '../engine/export';
 import { dayExtras } from '../engine/extras';
-import { clock } from '../engine/sun';
+import { clock, hoursText } from '../engine/sun';
 import { dayColor, hm, icons, int, km1, niceDate } from '../engine/format';
 import type { Plan } from '../engine/planner';
 import type { DayOverride, Trip } from '../engine/types';
@@ -42,7 +42,7 @@ export default function DaysTable({ trip, plan, selectedDay, onSelectDay, onChan
             <th className="n" title="Share of the day on paved roads, from OpenStreetMap">Paved</th>
             <th className="n" title="Real km plus climbing, scaled by your climbing ability">Effort / target</th>
             <th className="n" title="Moving time, then with breaks">Ride / day</th>
-            <th title="Sunrise and sunset at the day's end, and when you'd finish">Daylight</th>
+            <th title="Sunrise, sunset and hours of daylight where the day ends">Daylight</th>
             <th>At the end</th>
             <th>On the way</th>
             <th>Lodging and notes</th>
@@ -117,8 +117,6 @@ export default function DaysTable({ trip, plan, selectedDay, onSelectDay, onChan
                 </td>
                 <td className="n nowrap">
                   {hm(d.rideSec)} / {hm(d.daySec)}
-                  {d.overLimit.includes('hours') && <div className="warn small">Over your hours limit</div>}
-                  {d.overLimit.includes('climb') && <div className="warn small">Over your climb limit</div>}
                 </td>
                 <td className="small nowrap">
                   {(() => {
@@ -127,10 +125,7 @@ export default function DaysTable({ trip, plan, selectedDay, onSelectDay, onChan
                     return (
                       <>
                         <div title="Sunrise and sunset at the end of the day">☀️ {clock(l.sunrise)}–{clock(l.sunset)}</div>
-                        <div className={l.afterDark ? 'warn' : l.spareMin != null && l.spareMin < 60 ? 'low' : ''}>
-                          🏁 {clock(l.finishMin)}
-                          {l.afterDark ? ' after dark' : l.spareMin != null ? ` (${hm(l.spareMin * 60)} spare)` : ''}
-                        </div>
+                        <div title="Hours between sunrise and sunset">🕒 {hoursText(l.hours)} of daylight</div>
                         {x.highM >= 2500 && <div title="Highest point of the day">⛰️ up to {int(x.highM)} m</div>}
                       </>
                     );

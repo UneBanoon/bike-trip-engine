@@ -11,7 +11,7 @@ const day = (i: number, camp: boolean): PlannedDay =>
   }) as unknown as PlannedDay;
 const plan = { days: [day(0, true), day(1, false), day(2, false)] } as unknown as Plan;
 const extras: DayExtras[] = [0, 1, 2].map((i) => ({
-  light: { sunrise: 300, sunset: 1200, startMin: 480, finishMin: 1000, afterDark: false, spareMin: 200 },
+  light: { sunrise: 300, sunset: 1200, hours: 15 },
   highM: i === 1 ? 3100 : 800,
 }));
 

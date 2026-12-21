@@ -141,9 +141,6 @@ export function planSuggestions(trip: Trip, plan: Plan, extras: DayExtras[]): { 
     add('dry-food', 'packing', ['Gear', 'Emergency food for a day', '1'], false, `${Math.round(gap)} km with no water or food listed`);
   }
 
-  if (extras.some((x) => x.light.afterDark)) {
-    add('dark', 'packing', ['Tools and bike', 'Bright front light with a full charge plan', '1'], false, 'Some days finish after dark');
-  }
 
   return out;
 }

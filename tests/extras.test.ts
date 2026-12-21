@@ -3,8 +3,8 @@ import { buildProfile } from '../src/engine/geo';
 import { parseTrackFile } from '../src/engine/parse';
 import { ensureEnds, snapWaypoints } from '../src/engine/stops';
 import { DEFAULT_MODEL } from '../src/engine/model';
-import { planTrip, routeEffort } from '../src/engine/planner';
-import { clock, sunTimes } from '../src/engine/sun';
+import { planTrip } from '../src/engine/planner';
+import { clock, dayLight, sunTimes } from '../src/engine/sun';
 import type { PlanSettings } from '../src/engine/types';
 
 function gpx(highEle = 2100) {
@@ -35,40 +35,20 @@ describe('daylight', () => {
     expect(Math.abs(c.sunrise! - (5 * 60 + 20))).toBeLessThan(6);
     expect(Math.abs(c.sunset! - (21 * 60 + 58))).toBeLessThan(6);
     expect(clock(c.sunset)).toMatch(/^21:5\d$/);
+    // Calgary in late June has about 16.6 h of daylight; Bogotá about 11.9 h all year.
+    expect(dayLight('2026-06-21', 51.05, -114.07, -6).hours).toBeCloseTo(16.6, 0);
+    expect(dayLight('2026-12-21', 4.71, -74.07, -5).hours).toBeCloseTo(11.9, 0);
   });
 });
 
-describe('limits, bail-outs and altitude', () => {
+describe('bail-outs', () => {
   const parsed = parseTrackFile(gpx(), 't.gpx');
   const p = buildProfile(parsed.points);
   const stops = ensureEnds(p, snapWaypoints(p, parsed.waypoints).stops);
-
-  it('keeps days under a climb limit', () => {
-    const free = planTrip(p, stops, { ...settings, targetKm: 150 }, [], DEFAULT_MODEL);
-    const capped = planTrip(p, stops, { ...settings, targetKm: 150, maxClimb: 700 }, [], DEFAULT_MODEL);
-    expect(Math.max(...free.days.map((d) => d.climb))).toBeGreaterThan(700);
-    expect(capped.days.every((d) => d.overLimit.length === 0)).toBe(true);
-    expect(Math.max(...capped.days.map((d) => d.climb))).toBeLessThanOrEqual(750);
-  });
-
-  it('flags a day that cannot meet the hours limit', () => {
-    const plan = planTrip(p, stops, { ...settings, dayCount: 1, maxHours: 4 }, [], DEFAULT_MODEL);
-    expect(plan.days[0].overLimit).toContain('hours');
-  });
 
   it('suggests an earlier place to stay as a bail-out', () => {
     const plan = planTrip(p, stops, { ...settings, dayCount: 1 }, [], DEFAULT_MODEL);
     expect(plan.days[0].bailout?.name).toBe('Midway Lodge');
     expect(plan.days[0].bailout!.savedKm).toBeCloseTo(75, 0);
-  });
-
-  it('makes climbing at altitude cost more', () => {
-    const lowP = buildProfile(parseTrackFile(gpx(1400), 'l.gpx').points);
-    const highParsed = parseTrackFile(gpx(1400).replace(/<ele>([\d.]+)<\/ele>/g, (_, e) => `<ele>${Number(e) + 2500}</ele>`), 'h.gpx');
-    const highP = buildProfile(highParsed.points);
-    const low = routeEffort(lowP, DEFAULT_MODEL, 1);
-    const high = routeEffort(highP, DEFAULT_MODEL, 1);
-    expect(high).toBeGreaterThan(low * 1.1);
-    expect(routeEffort(highP, DEFAULT_MODEL, 1, undefined, 0, false)).toBeCloseTo(low, 0);
   });
 });
