@@ -173,7 +173,9 @@ describe('OpenStreetMap places', () => {
     const chunks = routeChunks(profile, 1.5, 50);
     expect(chunks.length).toBeGreaterThanOrEqual(4);
     expect(chunks.length).toBeLessThanOrEqual(5);
-    expect(overpassQuery(chunks[0])).toContain('around:2000,');
+    expect(overpassQuery(chunks[0])).toContain('around:3000,');
+    expect(overpassQuery(chunks[0], 'towns')).not.toContain('tourism');
+    expect(routeChunks(profile, 1, 60, 50, 80)).toHaveLength(1);
   });
 });
 

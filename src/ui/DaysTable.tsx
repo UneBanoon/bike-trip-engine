@@ -9,6 +9,8 @@ interface Props {
   selectedDay: number | null;
   onSelectDay: (d: number | null) => void;
   onChange: (fn: (t: Trip) => Trip) => void;
+  onFindStays: (dayIndex: number) => void;
+  findingDay: number | null;
 }
 
 export function setOverride(t: Trip, d: number, patch: Partial<DayOverride>): Trip {
@@ -18,7 +20,7 @@ export function setOverride(t: Trip, d: number, patch: Partial<DayOverride>): Tr
   return { ...t, days };
 }
 
-export default function DaysTable({ trip, plan, selectedDay, onSelectDay, onChange }: Props) {
+export default function DaysTable({ trip, plan, selectedDay, onSelectDay, onChange, onFindStays, findingDay }: Props) {
   const ov = (d: number, patch: Partial<DayOverride>) => onChange((t) => setOverride(t, d, patch));
   const last = plan.days.length - 1;
 
@@ -103,6 +105,16 @@ export default function DaysTable({ trip, plan, selectedDay, onSelectDay, onChan
                 <td className="icons">
                   {d.endStop ? icons(d.endServices) || 'No services' : null}
                   {!d.sleepOk && <div className="warn small">No place to stay listed here</div>}
+                  {i !== last && (
+                    <button
+                      className="find-stay"
+                      disabled={findingDay != null}
+                      onClick={(e) => { e.stopPropagation(); onFindStays(i); }}
+                      title="Look up hotels, guest houses and campsites near the end of this day on OpenStreetMap"
+                    >
+                      {findingDay === i ? 'Searching…' : '🛏️ Find places to stay'}
+                    </button>
+                  )}
                 </td>
                 <td className="icons">
                   {icons(d.enRoute) || <span className="muted">None listed</span>}
