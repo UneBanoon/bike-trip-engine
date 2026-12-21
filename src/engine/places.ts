@@ -1,5 +1,5 @@
 import { totalKm } from './geo';
-import { newId, snapWaypoints, sortStops } from './stops';
+import { newId, snapToRoute, snapWaypoints, sortStops } from './stops';
 import { SERVICE_KEYS, noServices, type Profile, type Services, type Stop } from './types';
 
 /**
@@ -170,16 +170,18 @@ export function placesToStops(p: Profile, elements: OsmElement[]): Stop[] {
       'From OpenStreetMap',
       lodging.length ? `stay: ${[...new Set(lodging)].slice(0, 4).join(', ')}` : '',
     ].filter(Boolean).join(' · ');
-    out.push({
-      id: newId('o'),
-      name: named.poi.name || describe(services),
-      km: named.km,
-      lat: named.poi.lat,
-      lon: named.poi.lon,
-      services,
-      notes,
-      isTown: !!town,
-    });
+    out.push(
+      snapToRoute(p, {
+        id: newId('o'),
+        name: named.poi.name || describe(services),
+        km: named.km,
+        lat: named.poi.lat,
+        lon: named.poi.lon,
+        services,
+        notes,
+        isTown: !!town,
+      }),
+    );
   }
   return out;
 }

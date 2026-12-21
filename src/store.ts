@@ -1,7 +1,7 @@
 import { buildProfile } from './engine/geo';
 import { DEFAULT_MODEL, defaultFlatSpeed } from './engine/model';
 import type { ParsedFile } from './engine/parse';
-import { ensureEnds, newId, snapWaypoints } from './engine/stops';
+import { ensureEnds, newId, snapToRoute, snapWaypoints } from './engine/stops';
 import type { PlanSettings, Trip } from './engine/types';
 
 const KEY = 'bike-trip-engine.trips.v1';
@@ -16,6 +16,11 @@ export function loadTrips(): Trip[] {
       if (!s.v) {
         if (!s.endAt.length) s.endAt = ['hotel', 'camp'];
         s.v = 2;
+      }
+      // Older trips drew stops at the real place, up to a few km off the line.
+      if ((s.v ?? 0) < 3) {
+        t.stops = t.stops.map((st) => snapToRoute(t.profile, st));
+        s.v = 3;
       }
     }
     return trips;
@@ -45,7 +50,7 @@ export function defaultSettings(): PlanSettings {
     flatSpeedKmh: defaultFlatSpeed(DEFAULT_MODEL),
     breakPct: 25,
     endAt: ['hotel', 'camp'],
-    v: 2,
+    v: 3,
   };
 }
 
