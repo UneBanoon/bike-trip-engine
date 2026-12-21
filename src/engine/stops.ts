@@ -1,4 +1,4 @@
-import { between, haversine, pointAtKm, totalKm } from './geo';
+import { between, pointAtKm, totalKm } from './geo';
 import { guessServices, cleanName } from './services';
 import { noServices, type Profile, type RawWaypoint, type Stop } from './types';
 
@@ -17,8 +17,19 @@ export function snapWaypoints(p: Profile, wps: RawWaypoint[], maxOffKm = 1.5) {
   const skipped: RawWaypoint[] = [];
   const passGapM = 3000; // separate passes must be this far apart along the route
   for (const w of wps) {
-    const d = p.lat.map((lat, i) => haversine(lat, p.lon[i], w.lat, w.lon));
+    // Flat-earth distance is accurate to well under 1% at these few-km ranges and much faster.
+    const ky = 111195;
+    const kx = ky * Math.cos((w.lat * Math.PI) / 180);
     const nearM = maxOffKm * 1000;
+    const d = new Float64Array(p.lat.length);
+    for (let i = 0; i < d.length; i++) {
+      const dy = (p.lat[i] - w.lat) * ky;
+      if (dy > nearM || dy < -nearM) {
+        d[i] = Infinity;
+        continue;
+      }
+      d[i] = Math.hypot(dy, (p.lon[i] - w.lon) * kx);
+    }
     const passes: number[] = [];
     let i = 0;
     while (i < d.length) {

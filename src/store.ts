@@ -9,7 +9,16 @@ const KEY = 'bike-trip-engine.trips.v1';
 export function loadTrips(): Trip[] {
   try {
     const raw = localStorage.getItem(KEY);
-    return raw ? (JSON.parse(raw) as Trip[]) : [];
+    const trips = raw ? (JSON.parse(raw) as Trip[]) : [];
+    // Trips from the first version ended days anywhere; default them to places to stay.
+    for (const t of trips) {
+      const s = t.settings as typeof t.settings & { v?: number };
+      if (!s.v) {
+        if (!s.endAt.length) s.endAt = ['hotel', 'camp'];
+        s.v = 2;
+      }
+    }
+    return trips;
   } catch {
     return [];
   }
@@ -35,7 +44,8 @@ export function defaultSettings(): PlanSettings {
     climbAbility: 1,
     flatSpeedKmh: defaultFlatSpeed(DEFAULT_MODEL),
     breakPct: 25,
-    endAt: [],
+    endAt: ['hotel', 'camp'],
+    v: 2,
   };
 }
 
