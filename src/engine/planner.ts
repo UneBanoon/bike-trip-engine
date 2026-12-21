@@ -43,6 +43,12 @@ export interface Plan {
   dayCount: number;
 }
 
+/** Total effort km of a route for a given climbing ability. */
+export function routeEffort(p: Profile, model: SpeedModel, ability: number): number {
+  const c = cumulativeEffort(p, model, ability);
+  return c[c.length - 1];
+}
+
 function cumulativeEffort(p: Profile, model: SpeedModel, ability: number) {
   // Effort at every profile point, so any position can be looked up quickly.
   const out: number[] = [0];

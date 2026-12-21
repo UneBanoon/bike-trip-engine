@@ -4,8 +4,7 @@ import { planTrip } from './engine/planner';
 import { buildSegments, ensureEnds, snapWaypoints, sortStops, makeStopAtKm } from './engine/stops';
 import { fetchPlaces, mergeStops, placesToStops } from './engine/places';
 import { download, fullGpx, safeName, workbook } from './engine/export';
-import { totalKm } from './engine/geo';
-import { int, km1 } from './engine/format';
+import { km1 } from './engine/format';
 import type { Trip } from './engine/types';
 import { loadTrips, saveTrips, tripFromFile } from './store';
 import MapView from './ui/MapView';
@@ -16,6 +15,7 @@ import StopsTable from './ui/StopsTable';
 import RouteBook from './ui/RouteBook';
 import SpeedModelPanel from './ui/SpeedModelPanel';
 import Landing from './ui/Landing';
+import SetupWizard, { type SetupResult } from './ui/SetupWizard';
 
 type Tab = 'days' | 'stops' | 'book' | 'model';
 
@@ -27,6 +27,8 @@ export default function App() {
   const [notice, setNotice] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [finding, setFinding] = useState<string | null>(null);
+  const [findingDay, setFindingDay] = useState<number | null>(null);
+  const [pending, setPending] = useState<{ trip: Trip; waypointCount: number } | null>(null);
   const newTripInput = useRef<HTMLInputElement>(null);
   const waypointInput = useRef<HTMLInputElement>(null);
   const tripJsonInput = useRef<HTMLInputElement>(null);
@@ -49,20 +51,45 @@ export default function App() {
     try {
       const f = files[0];
       const parsed = parseTrackFile(await f.text(), f.name);
-      const { trip: t, skipped } = tripFromFile(parsed);
-      setTrips((ts) => [t, ...ts]);
-      setCurrentId(t.id);
-      setSelectedDay(null);
-      setTab('days');
-      const wp = t.stops.length - 2;
-      findPlaces(t);
-      setNotice({
-        kind: 'info',
-        text: `Loaded ${t.name}: ${km1(totalKm(t.profile))} km and ${int(t.profile.climb.at(-1)!)} m of climbing, with ${Math.max(0, wp)} waypoint stops${skipped ? ` (${skipped} waypoints were too far from the route and were skipped)` : ''}. Looking up the towns along it now.`,
-      });
+      const { trip: t } = tripFromFile(parsed);
+      setPending({ trip: t, waypointCount: Math.max(0, t.stops.length - 2) });
+      setNotice(null);
     } catch (e) {
       setNotice({ kind: 'error', text: (e as Error).message });
     }
+  }
+
+  function finishSetup(r: SetupResult) {
+    if (!pending) return;
+    const base = pending.trip;
+    const days: Trip['days'] = [];
+    // Spread rest days evenly through the trip; they can be moved in the Days table.
+    for (let k = 1; k <= r.restDays && r.ridingDays > 1; k++) {
+      const idx = Math.min(r.ridingDays - 2, Math.max(0, Math.round((k * r.ridingDays) / (r.restDays + 1)) - 1));
+      while (days.length <= idx) days.push({});
+      days[idx] = { ...days[idx], restAfter: true };
+    }
+    const t: Trip = {
+      ...base,
+      name: r.name,
+      stops: r.useWaypoints ? base.stops : ensureEnds(base.profile, []),
+      settings: {
+        ...base.settings,
+        startDate: r.startDate,
+        targetKm: r.targetKm,
+        dayCount: r.ridingDays,
+        climbAbility: r.climbAbility,
+        endAt: r.endAt,
+      },
+      days,
+    };
+    setPending(null);
+    setTrips((ts) => [t, ...ts]);
+    setCurrentId(t.id);
+    setSelectedDay(null);
+    setTab('days');
+    setNotice({ kind: 'info', text: `Planning ${t.name}: looking up the towns along the route…` });
+    findPlaces(t);
   }
 
   async function findPlaces(t: Trip) {
@@ -89,7 +116,6 @@ export default function App() {
     }
   }
 
-  const [findingDay, setFindingDay] = useState<number | null>(null);
 
   /** Detailed lookup (hotels, campsites, shops) around where one day ends. */
   async function findStays(dayIndex: number) {
@@ -213,6 +239,9 @@ export default function App() {
         </div>
       )}
 
+      {pending && (
+        <SetupWizard trip={pending.trip} waypointCount={pending.waypointCount} onDone={finishSetup} onCancel={() => setPending(null)} />
+      )}
       {!trip || !plan ? (
         <Landing onPick={() => newTripInput.current?.click()} onDrop={onNewTrip} />
       ) : (
