@@ -279,3 +279,18 @@ table.stops input:not([type='checkbox']) { width: 100%; min-width: 140px; }
 .limits input { width: 100%; }
 label.check { display: block; font-size: 13px; margin-top: 6px; }
 label.check input { margin-right: 6px; }
+.checklists { display: flex; flex-direction: column; gap: 22px; padding: 12px 4px; }
+.checklists h3 { margin: 0 0 8px; }
+.checklists h3 small { font-weight: 400; color: #777; margin-left: 8px; font-size: 13px; }
+.check-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.check-table th, .check-table td { padding: 5px 8px; border-bottom: 1px solid #eee; text-align: left; vertical-align: top; }
+.check-table th.c, .check-table td.c { text-align: center; width: 52px; }
+.check-table tr.cat td { background: #f5f3ee; font-weight: 600; font-size: 13px; }
+.check-table tr.done td:first-child { color: #999; text-decoration: line-through; }
+.check-table input.wide { width: 100%; min-width: 140px; border: 1px solid transparent; background: transparent; }
+.check-table input.wide:hover, .check-table input.wide:focus { border-color: #ccc; background: #fff; }
+.tag { margin-left: 6px; font-size: 11px; background: #e8f0ea; color: #2d6a4f; border-radius: 8px; padding: 1px 6px; }
+.add-row { display: flex; gap: 6px; margin-top: 8px; align-items: center; flex-wrap: wrap; }
+.add-row input:not([type]) { padding: 4px 6px; }
+.checklists .chips input { padding: 4px 6px; }
+.glance { margin: 12px 0; padding-left: 20px; font-size: 14px; }

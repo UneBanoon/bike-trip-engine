@@ -29,6 +29,22 @@ export default function RouteBook({ trip, plan }: { trip: Trip; plan: Plan }) {
           <div><b>{hm(plan.days.reduce((a, d) => a + d.rideSec, 0))}</b><span>ride time</span></div>
         </div>
         <ProfileChart trip={trip} plan={plan} selectedDay={null} onSelectDay={() => {}} height={150} />
+        <ul className="glance">
+          {(() => {
+            const wx = extras.map((x) => x.weather).filter((w): w is NonNullable<typeof w> => !!w);
+            const camp = plan.days.slice(0, -1).filter((d) => d.endServices.camp && !d.endServices.hotel).length;
+            const dark = extras.filter((x) => x.light.afterDark).length;
+            const gap = Math.max(0, ...plan.days.map((d) => d.longestGapKm));
+            const paved = plan.days.filter((d) => d.pavedPct != null);
+            const out: string[] = [];
+            if (wx.length) out.push(`Typical temperatures ${Math.round(Math.min(...wx.map((w) => w.tmin)))} to ${Math.round(Math.max(...wx.map((w) => w.tmax)))}°C, rain likely on ${wx.filter((w) => w.rainyPct >= 0.5).length} of ${wx.length} days.`);
+            if (paved.length) out.push(`About ${Math.round((paved.reduce((a, d) => a + (d.pavedPct ?? 0) * d.km, 0) / paved.reduce((a, d) => a + d.km, 0)) * 100)}% paved.`);
+            if (camp) out.push(`${camp} night${camp > 1 ? 's' : ''} where the only listed bed is a campsite.`);
+            if (dark) out.push(`${dark} day${dark > 1 ? 's finish' : ' finishes'} after dark at your set-off time.`);
+            if (gap > 60) out.push(`Longest stretch with no water or food listed: ${Math.round(gap)} km.`);
+            return out.map((t) => <li key={t}>{t}</li>);
+          })()}
+        </ul>
         <table className="book-summary">
           <thead>
             <tr><th>Day</th><th>Date</th><th>Route</th><th className="n">km</th><th className="n">Climb</th><th className="n">Ride time</th><th>Sleep</th></tr>

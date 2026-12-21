@@ -13,6 +13,7 @@ import MapView from './ui/MapView';
 import ProfileChart from './ui/ProfileChart';
 import { weatherMissing, weatherPoints } from './engine/extras';
 import { fetchTripWeather } from './engine/weather';
+import ChecklistPanel from './ui/ChecklistPanel';
 import SettingsPanel from './ui/SettingsPanel';
 import DaysTable from './ui/DaysTable';
 import StopsTable from './ui/StopsTable';
@@ -21,7 +22,7 @@ import SpeedModelPanel from './ui/SpeedModelPanel';
 import Landing from './ui/Landing';
 import SetupWizard, { type SetupResult } from './ui/SetupWizard';
 
-type Tab = 'days' | 'stops' | 'book' | 'model';
+type Tab = 'days' | 'stops' | 'book' | 'lists' | 'model';
 
 export default function App() {
   const [trips, setTrips] = useState<Trip[]>(() => loadTrips());
@@ -362,6 +363,7 @@ export default function App() {
                 ['days', `Days (${plan.days.length})`],
                 ['stops', `Stops & segments (${trip.stops.length})`],
                 ['book', 'Route book'],
+                ['lists', 'To do and packing'],
                 ['model', 'Speed model'],
               ] as [Tab, string][]).map(([k, label]) => (
                 <button key={k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>{label}</button>
@@ -370,6 +372,7 @@ export default function App() {
             {tab === 'days' && <DaysTable trip={trip} plan={plan} selectedDay={selectedDay} onSelectDay={setSelectedDay} onChange={update} onFindStays={findStays} findingDay={findingDay} />}
             {tab === 'stops' && <StopsTable trip={trip} segments={segments} onChange={update} onAddWaypoints={() => waypointInput.current?.click()} />}
             {tab === 'book' && <RouteBook trip={trip} plan={plan} />}
+            {tab === 'lists' && <ChecklistPanel trip={trip} plan={plan} onChange={update} />}
             {tab === 'model' && <SpeedModelPanel trip={trip} onChange={update} />}
           </main>
         </div>
