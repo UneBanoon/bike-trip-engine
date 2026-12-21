@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { parseTrackFile, parseWaypointCsv } from './engine/parse';
 import { planTrip } from './engine/planner';
 import { buildSegments, ensureEnds, snapWaypoints, sortStops, makeStopAtKm } from './engine/stops';
-import { fetchDetail, fetchNearEnds, mergeStops, setLookupListener, placesToStops } from './engine/places';
+import { fetchDetail, fetchNearEnds, fetchSurface, mergeStops, setLookupListener, placesToStops, say, type OsmElement } from './engine/places';
+import { googleDay, googleNearEnds } from './engine/google';
 import { classifyWay, matchSurface, type WayGeom } from './engine/surface';
 import type { Plan } from './engine/planner';
 import { download, fullGpx, safeName, workbook } from './engine/export';
@@ -185,8 +186,15 @@ export default function App() {
         if (round === 0) for (const km of idealEnds(t)) if (!inSearched(t, km) && !need.some((n) => Math.abs(n - km) < r)) need.push(km);
         if (!need.length) break;
         const windows: [number, number][] = need.map((km) => [Math.max(1, km - r), Math.min(total, km + r)]);
-        setFinding(`Searching OpenStreetMap for places to stay within ${r} km of ${need.length} day end${need.length > 1 ? 's' : ''} (round ${round + 1} of ${radii.length})`);
-        const els = await fetchNearEnds(t.profile, windows);
+        setFinding(`Searching Google Maps for places to stay within ${r} km of ${need.length} day end${need.length > 1 ? 's' : ''} (round ${round + 1} of ${radii.length})`);
+        let els: OsmElement[];
+        try {
+          els = await googleNearEnds(t.profile, windows, say);
+        } catch (e) {
+          console.warn('Google Maps search failed, using OpenStreetMap', e);
+          setFinding(`${(e as Error).message}. Searching OpenStreetMap instead, round ${round + 1} of ${radii.length}…`);
+          els = await fetchNearEnds(t.profile, windows);
+        }
         requests++;
         const found = placesToStops(t.profile, els);
         setTrips((ts) =>
@@ -204,7 +212,7 @@ export default function App() {
       const noBed = pl.days.slice(0, -1).filter((d) => !d.sleepOk).map((d) => d.index);
       setNotice({
         kind: noBed.length ? 'error' : 'info',
-        text: `Searched around each day's end in ${requests} request${requests === 1 ? '' : 's'}. ${
+        text: `Searched around each day's end in ${requests} round${requests === 1 ? '' : 's'}. ${
           noBed.length
             ? `No place to stay was found within 50 km of the end of day ${noBed.join(', ')}; try changing the days or distance, or add a place you know as a stop.`
             : 'Every day ends where you can sleep.'
@@ -227,7 +235,25 @@ export default function App() {
     const last = !next;
     const endFrom = last ? Math.max(d.startKm, d.endKm - 1) : Math.max(d.startKm + d.km * 0.5, d.endKm - 25);
     const endTo = last ? d.endKm : Math.min(next.endKm - 5, d.endKm + 15);
-    const els = await fetchDetail(t.profile, d.startKm, endFrom, endTo);
+    // Places from Google Maps, road surfaces from OpenStreetMap, at the same time.
+    // If Google can't be used, OpenStreetMap gives both in one request.
+    let els: OsmElement[];
+    let source = 'Google Maps';
+    try {
+      els = await googleDay(t.profile, d.startKm, endFrom, endTo, say);
+      // Road surfaces arrive later and are filled in on their own, so a busy
+      // OpenStreetMap server never holds up the places.
+      fetchSurface(t.profile, d.startKm, endTo)
+        .then((ws) => {
+          const ways: WayGeom[] = ws.filter((e) => e.geometry && e.tags?.highway).map((e) => ({ cls: classifyWay(e.tags!), pts: e.geometry! }));
+          setTrips((ts) => ts.map((x) => (x.id === t.id ? { ...x, surface: matchSurface(x.profile, ways, d.startKm, endTo, x.surface) } : x)));
+        })
+        .catch((e) => console.warn('Road surface lookup failed', e));
+    } catch (e) {
+      console.warn('Google Maps search failed, using OpenStreetMap', e);
+      source = 'OpenStreetMap';
+      els = await fetchDetail(t.profile, d.startKm, endFrom, endTo);
+    }
     const ways: WayGeom[] = els
       .filter((e) => e.type === 'way' && e.geometry && e.tags?.highway)
       .map((e) => ({ cls: classifyWay(e.tags!), pts: e.geometry! }));
@@ -253,7 +279,7 @@ export default function App() {
         return { ...x, stops, surface, detailed, days };
       }),
     );
-    return { day: d.index, beds, found: found.length, last };
+    return { day: d.index, beds, found: found.length, last, source };
   }
 
   /** Single day, from the button in the Days table. */
@@ -269,7 +295,7 @@ export default function App() {
           ? `Day ${r.day}: added resupply and surface details.`
           : r.beds.length
             ? `Day ${r.day}: ${r.beds.length} place${r.beds.length > 1 ? 's' : ''} to stay nearby: ${names}. The day now ends at ${r.beds[0].name}; pick another in the dropdown if you prefer.`
-            : `Day ${r.day}: OpenStreetMap lists nowhere to stay near this day's end. Try nudging the end, or add a place you know as a stop.`,
+            : `Day ${r.day}: ${r.source} lists nowhere to stay near this day's end. Try nudging the end, or add a place you know as a stop.`,
       });
     } catch (e) {
       setNotice({ kind: 'error', text: (e as Error).message });

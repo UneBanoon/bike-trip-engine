@@ -142,7 +142,7 @@ export default function SetupWizard({ trip, waypointCount, onDone, onCancel }: P
         )}
 
         <div className="wizard-foot">
-          <span className="hint">The app estimates where each day ends, then finds the nearest towns, hotels and campsites around those points on OpenStreetMap. You can change any day afterwards.</span>
+          <span className="hint">The app estimates where each day ends, then finds the nearest hotels and campsites around those points on Google Maps. You can change any day afterwards.</span>
           <button
             className="primary big"
             onClick={() =>

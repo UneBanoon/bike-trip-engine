@@ -94,6 +94,8 @@ interface Poi {
   placeRank: number; // 0 if not a settlement
   services: Services;
   anchor: boolean; // worth a stop on its own
+  city?: string; // town in the place's address (Google)
+  google?: boolean;
 }
 
 export function poiFromElement(e: OsmElement): Poi | null {
@@ -128,7 +130,7 @@ export function poiFromElement(e: OsmElement): Poi | null {
   if (t.amenity === 'cafe') s.coffee = s.restaurant = anchor = true;
   if (t.amenity === 'drinking_water') s.water = anchor = true;
   const fallback = s.camp ? 'Campsite' : s.hotel ? 'Lodging' : s.grocery ? 'Store' : s.restaurant ? 'Food' : s.water ? 'Water' : '';
-  return { name: t.name ?? fallback, lat, lon, placeRank: rank, services: s, anchor };
+  return { name: t.name || fallback, lat, lon, placeRank: rank, services: s, anchor, city: t['addr:city'], google: t.source === 'google' };
 }
 
 function describe(s: Services): string {
@@ -166,14 +168,21 @@ export function placesToStops(p: Profile, elements: OsmElement[]): Stop[] {
     const town = byRank[0].poi.placeRank ? byRank[0] : null;
     const named = town ?? c.find((x) => x.poi.services.hotel && x.poi.name) ?? c.find((x) => x.poi.services.camp && x.poi.name) ?? c.find((x) => x.poi.name) ?? c[0];
     const lodging = c.filter((x) => (x.poi.services.hotel || x.poi.services.camp) && !x.poi.placeRank && x.poi.name).map((x) => x.poi.name);
+    // With no OSM town in the group, name it after the town most of its places give as their address.
+    const cities = c.map((x) => x.poi.city).filter((x): x is string => !!x);
+    const city = cities.sort((a, b) => cities.filter((y) => y === b).length - cities.filter((y) => y === a).length)[0];
+    const sources = [...new Set(c.map((x) => (x.poi.google ? 'Google Maps' : 'OpenStreetMap')))];
     const notes = [
-      'From OpenStreetMap',
+      `From ${sources.join(' and ')}`,
       lodging.length ? `stay: ${[...new Set(lodging)].slice(0, 4).join(', ')}` : '',
     ].filter(Boolean).join(' · ');
+    // Name a group after its town only once per few km, so one town spread along the road isn't listed four times.
+    const useCity = !!city && c.length > 1 && !out.some((o) => o.name === city && named.km - o.km < 8);
+    const name = town ? town.poi.name : useCity ? city! : named.poi.name || city || describe(services);
     out.push(
       snapToRoute(p, {
         id: newId('o'),
-        name: named.poi.name || describe(services),
+        name,
         km: named.km,
         lat: named.poi.lat,
         lon: named.poi.lon,
@@ -312,12 +321,23 @@ export async function fetchDetail(p: Profile, dayFromKm: number, endFromKm: numb
   return queryWithRetry(detailQuery(endCoords, dayCoords));
 }
 
+/** Road types along one day, for % paved. */
+export function surfaceQuery(dayCoords: string): string {
+  return `[out:json][timeout:90];
+way(around:40,${dayCoords})[highway];
+out tags geom qt;`;
+}
+
+export async function fetchSurface(p: Profile, fromKm: number, toKm: number): Promise<OsmElement[]> {
+  return queryWithRetry(surfaceQuery(rangeCoords(p, fromKm, toKm, 0.25)));
+}
+
 /** Live detail about the request in flight, for the status bar. */
 let lookupListener: ((detail: string | null) => void) | null = null;
 export function setLookupListener(fn: ((detail: string | null) => void) | null) {
   lookupListener = fn;
 }
-const say = (d: string | null) => lookupListener?.(d);
+export const say = (d: string | null) => lookupListener?.(d);
 
 function serverName(url: string): string {
   return new URL(url).hostname.replace(/^www\./, '');
