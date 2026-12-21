@@ -13,6 +13,8 @@ import MapView from './ui/MapView';
 import ProfileChart from './ui/ProfileChart';
 import ChecklistPanel from './ui/ChecklistPanel';
 import WorkingBar from './ui/WorkingBar';
+import LinkLoader from './ui/LinkLoader';
+import { fetchRouteText, parseRouteLink } from './engine/links';
 import SettingsPanel from './ui/SettingsPanel';
 import DaysTable from './ui/DaysTable';
 import StopsTable from './ui/StopsTable';
@@ -28,7 +30,7 @@ export default function App() {
   const [currentId, setCurrentId] = useState<string | null>(() => loadTrips()[0]?.id ?? null);
   const [tab, setTab] = useState<Tab>('days');
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
-  const [notice, setNotice] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ kind: 'info' | 'error'; text: string; link?: { href: string; label: string } } | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [finding, setFinding] = useState<string | null>(null);
   const [findingDay, setFindingDay] = useState<number | null>(null);
@@ -89,6 +91,29 @@ export default function App() {
 
   function update(fn: (t: Trip) => Trip) {
     setTrips((ts) => ts.map((t) => (t.id === currentId ? fn(t) : t)));
+  }
+
+  /** Load a route from a Ride with GPS, Komoot or other link, then ask for the trip details. */
+  async function onLink(url: string) {
+    const link = parseRouteLink(url);
+    if (!link) return;
+    setFinding(`Loading the route from ${link.site}…`);
+    try {
+      const text = await fetchRouteText(link, setLookupDetail);
+      const parsed = parseTrackFile(text, `${link.site} ${link.id}.gpx`);
+      if (!parsed.name || /^(Komoot tour|track|route)$/i.test(parsed.name)) parsed.name = `${link.site} ${link.kind} ${link.id}`;
+      const { trip: t } = tripFromFile(parsed);
+      setPending({ trip: t, waypointCount: Math.max(0, t.stops.length - 2) });
+      setNotice(null);
+    } catch (e) {
+      setNotice({
+        kind: 'error',
+        text: `Couldn't load that ${link.site} link (${(e as Error).message}). You can download the GPX yourself and drop it here instead.${link.note ? ` ${link.note}` : ''}`,
+        link: { href: link.downloadUrl, label: `Open the ${link.site} download` },
+      });
+    } finally {
+      setFinding(null);
+    }
   }
 
   async function onNewTrip(files: FileList | null) {
@@ -352,6 +377,7 @@ export default function App() {
               ))}
             </select>
           )}
+          <LinkLoader onLoad={onLink} busy={!!finding} compact />
           <button className="primary" onClick={() => newTripInput.current?.click()}>New trip from GPX</button>
           <button onClick={() => tripJsonInput.current?.click()}>Open trip file</button>
         </div>
@@ -363,7 +389,15 @@ export default function App() {
       {saveError && <div className="notice error">{saveError}</div>}
       {notice && (
         <div className={`notice ${notice.kind}`}>
-          <span>{notice.text}</span>
+          <span>
+            {notice.text}
+            {notice.link && (
+              <>
+                {' '}
+                <a href={notice.link.href} target="_blank" rel="noopener noreferrer">{notice.link.label} ↗</a>
+              </>
+            )}
+          </span>
           <button className="link" onClick={() => setNotice(null)}>Dismiss</button>
         </div>
       )}
@@ -372,7 +406,7 @@ export default function App() {
         <SetupWizard trip={pending.trip} waypointCount={pending.waypointCount} onDone={finishSetup} onCancel={() => setPending(null)} />
       )}
       {!trip || !plan ? (
-        <Landing onPick={() => newTripInput.current?.click()} onDrop={onNewTrip} />
+        <Landing onPick={() => newTripInput.current?.click()} onDrop={onNewTrip} onLink={onLink} busy={!!finding} />
       ) : (
         <div className="layout">
           <aside className="sidebar">

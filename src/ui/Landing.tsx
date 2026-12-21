@@ -1,8 +1,11 @@
+import LinkLoader from './LinkLoader';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 interface Props {
   onPick: () => void;
   onDrop: (f: FileList | null) => void;
+  onLink: (url: string) => void;
+  busy?: boolean;
 }
 
 /** Seconds since mount, looping every `period`. Frozen near the end for reduced motion. */
@@ -190,7 +193,7 @@ const OUTPUTS = [
   ['📖', 'Printable route book', 'A stage-by-stage booklet with profiles and stops. Save it as a PDF.'],
 ];
 
-export default function Landing({ onPick, onDrop }: Props) {
+export default function Landing({ onPick, onDrop, onLink, busy }: Props) {
   const [over, setOver] = useState(false);
   const dropProps = {
     onDragOver: (e: React.DragEvent) => {
@@ -221,6 +224,8 @@ export default function Landing({ onPick, onDrop }: Props) {
             <button className="primary big" onClick={onPick}>Plan a trip from a GPX</button>
             <span className="hint-light">or drop a file anywhere on this page</span>
           </div>
+          <div className="or-link">or paste a link</div>
+          <LinkLoader onLoad={onLink} busy={busy} />
         </div>
         <div className="hero-art">
           <Hero />
@@ -284,10 +289,11 @@ export default function Landing({ onPick, onDrop }: Props) {
         <div className="drop-big" onClick={onPick}>
           <div className="drop-icon">⤓</div>
           <h2>Ready? Drop your route here</h2>
-          <p>GPX files from RideWithGPS, Komoot, Strava or Garmin all work.</p>
+          <p>GPX files from Ride with GPS, Komoot, Strava or Garmin all work, or paste a public route link.</p>
           <button className="primary big" onClick={(e) => { e.stopPropagation(); onPick(); }}>Choose a GPX file</button>
+          <LinkLoader onLoad={onLink} busy={busy} />
         </div>
-        <p className="privacy">🔒 Your routes and plans stay in this browser. Only the route line is sent to OpenStreetMap to look up towns and places to stay.</p>
+        <p className="privacy">🔒 Your routes and plans stay in this browser. Only the route line is sent to OpenStreetMap to look up towns and places to stay. A pasted link is fetched through a free public relay, which sees the link.</p>
       </section>
     </div>
   );
