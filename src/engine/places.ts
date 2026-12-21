@@ -13,6 +13,7 @@ export interface OsmElement {
   lat?: number;
   lon?: number;
   center?: { lat: number; lon: number };
+  geometry?: { lat: number; lon: number }[];
   tags?: Record<string, string>;
 }
 
@@ -69,6 +70,23 @@ out tags qt;`;
 out center tags qt;`;
 }
 
+/**
+ * One request per riding day: places to stay near where the day ends, plus
+ * resupply and road surfaces along the whole day.
+ */
+export function detailQuery(endCoords: string, dayCoords: string): string {
+  return `[out:json][timeout:90];
+(
+  nwr(around:3000,${endCoords})[tourism~"^(hotel|motel|guest_house|hostel|chalet|apartment|camp_site|caravan_site|alpine_hut|wilderness_hut)$"];
+  node(around:3000,${endCoords})[place~"^(city|town|village|hamlet)$"];
+  nwr(around:1000,${dayCoords})[shop~"^(supermarket|convenience|general|grocery)$"];
+  node(around:1000,${dayCoords})[amenity~"^(restaurant|fast_food|cafe|drinking_water)$"];
+);
+out center tags qt;
+way(around:40,${dayCoords})[highway];
+out tags geom qt;`;
+}
+
 interface Poi {
   name: string;
   lat: number;
@@ -80,6 +98,7 @@ interface Poi {
 
 export function poiFromElement(e: OsmElement): Poi | null {
   const t = e.tags ?? {};
+  if (t.highway) return null;
   const lat = e.lat ?? e.center?.lat;
   const lon = e.lon ?? e.center?.lon;
   if (lat == null || lon == null) return null;
@@ -105,10 +124,10 @@ export function poiFromElement(e: OsmElement): Poi | null {
     s.water = true;
     anchor = true;
   }
-  if (/^(restaurant|fast_food|pub)$/.test(t.amenity ?? '')) s.restaurant = true;
-  if (t.amenity === 'cafe') s.coffee = s.restaurant = true;
-  if (t.amenity === 'drinking_water') s.water = true;
-  const fallback = s.camp ? 'Campsite' : s.hotel ? 'Lodging' : s.grocery ? 'Store' : '';
+  if (/^(restaurant|fast_food|pub)$/.test(t.amenity ?? '')) s.restaurant = anchor = true;
+  if (t.amenity === 'cafe') s.coffee = s.restaurant = anchor = true;
+  if (t.amenity === 'drinking_water') s.water = anchor = true;
+  const fallback = s.camp ? 'Campsite' : s.hotel ? 'Lodging' : s.grocery ? 'Store' : s.restaurant ? 'Food' : s.water ? 'Water' : '';
   return { name: t.name ?? fallback, lat, lon, placeRank: rank, services: s, anchor };
 }
 
@@ -212,14 +231,14 @@ export function overpassErrorText(body: string): string {
   return raw.replace(/\s+/g, ' ').trim().slice(0, 160) || 'empty answer';
 }
 
-async function queryOnce(url: string, coords: string, mode: LookupMode): Promise<OsmElement[]> {
+async function queryOnce(url: string, query: string): Promise<OsmElement[]> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 70000);
   try {
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: `data=${encodeURIComponent(overpassQuery(coords, mode))}`,
+      body: `data=${encodeURIComponent(query)}`,
       signal: ctrl.signal,
     });
     const text = await res.text();
@@ -257,7 +276,7 @@ export async function fetchPlaces(
     for (let attempt = 0; attempt < OVERPASS_URLS.length * 2; attempt++) {
       const url = OVERPASS_URLS[attempt % OVERPASS_URLS.length];
       try {
-        for (const e of await queryOnce(url, coords, mode)) seen.set(`${e.type}${e.id}`, e);
+        for (const e of await queryOnce(url, overpassQuery(coords, mode))) seen.set(`${e.type}${e.id}`, e);
         return true;
       } catch (e) {
         lastError = (e as Error).name === 'AbortError' ? 'the server took too long' : (e as Error).message;
@@ -283,4 +302,26 @@ export async function fetchPlaces(
     throw new Error(`Could not reach OpenStreetMap: ${lastError ?? 'network error'}. Try again in a few minutes.`);
   }
   return { elements: [...seen.values()], failedChunks: failed, totalChunks: chunks.length, lastError };
+}
+
+/** Route points between two positions, for one Overpass polyline. */
+export function rangeCoords(p: Profile, fromKm: number, toKm: number, everyKm: number): string {
+  return routeChunks(p, everyKm, 1e9, Math.max(0, fromKm), toKm)[0] ?? '';
+}
+
+/** Run the per-day detail query, trying each server with a pause between rounds. */
+export async function fetchDetail(p: Profile, dayFromKm: number, endFromKm: number, endToKm: number): Promise<OsmElement[]> {
+  const endCoords = rangeCoords(p, endFromKm, endToKm, 1);
+  const dayCoords = rangeCoords(p, dayFromKm, endToKm, 0.25);
+  const q = detailQuery(endCoords, dayCoords);
+  let lastErr = 'network error';
+  for (let attempt = 0; attempt < OVERPASS_URLS.length * 2; attempt++) {
+    try {
+      return await queryOnce(OVERPASS_URLS[attempt % OVERPASS_URLS.length], q);
+    } catch (e) {
+      lastErr = (e as Error).name === 'AbortError' ? 'the server took too long' : (e as Error).message;
+      if (attempt >= OVERPASS_URLS.length - 1) await sleep(2500 * (attempt + 1));
+    }
+  }
+  throw new Error(`Could not reach OpenStreetMap: ${lastErr}`);
 }

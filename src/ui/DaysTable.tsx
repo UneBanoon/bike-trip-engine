@@ -35,6 +35,7 @@ export default function DaysTable({ trip, plan, selectedDay, onSelectDay, onChan
             <th className="n">km</th>
             <th className="n">Climb</th>
             <th className="n">Descent</th>
+            <th className="n" title="Share of the day on paved roads, from OpenStreetMap">Paved</th>
             <th className="n" title="Real km plus climbing, scaled by your climbing ability">Effort / target</th>
             <th className="n" title="Moving time, then with breaks">Ride / day</th>
             <th>At the end</th>
@@ -91,6 +92,14 @@ export default function DaysTable({ trip, plan, selectedDay, onSelectDay, onChan
                 <td className="n">{km1(d.km)}</td>
                 <td className="n">{int(d.climb)} m</td>
                 <td className="n">{int(d.descent)} m</td>
+                <td className="n">
+                  {d.pavedPct == null ? <span className="muted">?</span> : `${Math.round(d.pavedPct * 100)}%`}
+                  {d.pavedPct != null && (
+                    <div className="surfbar" title={`${Math.round(d.surfaceKnownPct * 100)}% of the day has a known surface`}>
+                      <span style={{ width: `${d.pavedPct * 100}%` }} />
+                    </div>
+                  )}
+                </td>
                 <td className="n" onClick={(e) => e.stopPropagation()}>
                   <span className={over > 1.2 ? 'warn' : over < 0.8 ? 'low' : ''}>{Math.round(d.effort)}</span> /{' '}
                   <input
@@ -136,7 +145,7 @@ export default function DaysTable({ trip, plan, selectedDay, onSelectDay, onChan
               d.restAfter ? (
                 <tr key={`r${i}`} className="rest-row">
                   <td></td>
-                  <td colSpan={11}>Rest day in {d.endName}</td>
+                  <td colSpan={12}>Rest day in {d.endName}</td>
                 </tr>
               ) : null,
             ];
@@ -147,6 +156,7 @@ export default function DaysTable({ trip, plan, selectedDay, onSelectDay, onChan
             <td colSpan={3}>Total, {plan.days.length} riding days{plan.days.some((d) => d.restAfter) ? ` + ${plan.days.filter((d) => d.restAfter).length} rest` : ''}</td>
             <td className="n">{km1(plan.totalKm)}</td>
             <td className="n">{int(plan.totalClimb)} m</td>
+            <td></td>
             <td></td>
             <td className="n">{int(plan.totalEffort)}</td>
             <td className="n">{hm(plan.days.reduce((a, d) => a + d.rideSec, 0))}</td>

@@ -77,6 +77,7 @@ export interface PlanSettings {
   breakPct: number; // extra % of ride time for stops
   endAt: ServiceKey[]; // a day should end at a stop with any of these
   v?: number; // settings version
+  gravelPct?: number; // extra time on unpaved surfaces, % (default 15)
 }
 
 export interface DayOverride {
@@ -96,6 +97,8 @@ export interface Trip {
   settings: PlanSettings;
   days: DayOverride[];
   model: SpeedModel;
+  surface?: number[]; // per profile point: 0 unknown, 1 paved, 2 unpaved
+  detailed?: [number, number][]; // km ranges already searched for stays, resupply and surface
 }
 
 export function noServices(): Services {

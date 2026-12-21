@@ -9,6 +9,7 @@ interface Props {
   onChange: (fn: (t: Trip) => Trip) => void;
   onAddWaypoints: () => void;
   onFindPlaces: () => void;
+  onCompletePlan: () => void;
   finding: string | null;
 }
 
@@ -24,7 +25,7 @@ function abilityLabel(v: number) {
   return ABILITY_LABELS.find(([max]) => v < max)![1];
 }
 
-export default function SettingsPanel({ trip, plan, onChange, onAddWaypoints, onFindPlaces, finding }: Props) {
+export default function SettingsPanel({ trip, plan, onChange, onAddWaypoints, onFindPlaces, onCompletePlan, finding }: Props) {
   const s = trip.settings;
   const set = (patch: Partial<PlanSettings>) => onChange((t) => ({ ...t, settings: { ...t.settings, ...patch } }));
   const mPerKm = metresPerFlatKm(trip.model, s.climbAbility);
@@ -85,6 +86,11 @@ export default function SettingsPanel({ trip, plan, onChange, onAddWaypoints, on
           <input type="number" step={5} min={0} max={200} value={s.breakPct} onChange={(e) => set({ breakPct: Number(e.target.value) || 0 })} />
         </label>
       </div>
+      <label className="field">
+        <span>Gravel slows me by <small>(% extra time on unpaved roads)</small></span>
+        <input type="number" min={0} max={100} step={5} value={s.gravelPct ?? 15} onChange={(e) => set({ gravelPct: Math.max(0, Number(e.target.value) || 0) })} />
+        {trip.surface ? null : <small className="hint">Road surfaces are filled in when you complete the plan.</small>}
+      </label>
       <div className="field">
         <span>End each day where there is</span>
         <div className="chips">
@@ -106,9 +112,10 @@ export default function SettingsPanel({ trip, plan, onChange, onAddWaypoints, on
         </small>
       </div>
       <div className="btn-col">
-        <button className="primary" disabled={!!finding} onClick={onFindPlaces}>
-          {finding ?? 'Find towns along the route (OpenStreetMap)'}
+        <button className="primary" disabled={!!finding} onClick={onCompletePlan}>
+          {finding ?? 'Complete the plan: stays, resupply, surface'}
         </button>
+        <button disabled={!!finding} onClick={onFindPlaces}>Find towns along the route again</button>
         <button onClick={onAddWaypoints}>Add stops from GPX or CSV</button>
         {pinned && (
           <button onClick={() => onChange((t) => ({ ...t, days: t.days.map((d) => ({ ...d, endKm: undefined })) }))}>

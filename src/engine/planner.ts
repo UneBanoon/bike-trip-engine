@@ -1,5 +1,6 @@
 import { between, pointAtKm, totalKm } from './geo';
 import { effortKm, rideSeconds } from './model';
+import { surfaceShare } from './surface';
 import { SERVICE_KEYS, noServices, type DayOverride, type PlanSettings, type Profile, type Services, type SpeedModel, type Stop } from './types';
 
 interface Candidate {
@@ -28,6 +29,9 @@ export interface PlannedDay {
   endServices: Services;
   enRoute: Services;
   longestGapKm: number; // longest stretch with no water or grocery stop
+  pavedPct: number | null; // share of known surface that is paved
+  unpavedPct: number | null;
+  surfaceKnownPct: number;
   locked: boolean;
   sleepOk: boolean; // ends at a stop with somewhere to stay (or the finish)
   restAfter: boolean;
@@ -44,19 +48,20 @@ export interface Plan {
 }
 
 /** Total effort km of a route for a given climbing ability. */
-export function routeEffort(p: Profile, model: SpeedModel, ability: number): number {
-  const c = cumulativeEffort(p, model, ability);
+export function routeEffort(p: Profile, model: SpeedModel, ability: number, surface?: number[], gravelPct = 0): number {
+  const c = cumulativeEffort(p, model, ability, surface, gravelPct);
   return c[c.length - 1];
 }
 
-function cumulativeEffort(p: Profile, model: SpeedModel, ability: number) {
+function cumulativeEffort(p: Profile, model: SpeedModel, ability: number, surface?: number[], gravelPct = 0) {
   // Effort at every profile point, so any position can be looked up quickly.
   const out: number[] = [0];
   for (let i = 1; i < p.dist.length; i++) {
     const km = (p.dist[i] - p.dist[i - 1]) / 1000;
     const c = p.climb[i] - p.climb[i - 1];
     const d = p.descent[i] - p.descent[i - 1];
-    out.push(out[i - 1] + effortKm(km, c, d, model, ability));
+    const rough = surface && surface[i - 1] === 2 ? km * (gravelPct / 100) : 0;
+    out.push(out[i - 1] + effortKm(km, c, d, model, ability) + rough);
   }
   return out;
 }
@@ -96,9 +101,13 @@ export function canSleep(stop: Stop | undefined, endAt: PlanSettings['endAt']): 
 }
 
 /** How unattractive it is to finish a day at this candidate. */
-function endPenalty(c: Candidate, endAt: PlanSettings['endAt']): number {
-  if (!c.stop) return PENALTY_NO_STOP;
-  return canSleep(c.stop, endAt) ? 0 : PENALTY_NO_SLEEP;
+function endPenalty(c: Candidate, endAt: PlanSettings['endAt'], searched?: [number, number][]): number {
+  if (c.stop && canSleep(c.stop, endAt)) return 0;
+  // Where nobody has looked for lodging yet, a village may well have a bed:
+  // only areas already searched count as definitely having nowhere to stay.
+  const known = !searched || searched.some(([a, b]) => c.km >= a - 0.5 && c.km <= b + 0.5);
+  if (!c.stop) return known ? PENALTY_NO_STOP : 2;
+  return known ? PENALTY_NO_SLEEP : 0.3;
 }
 
 /**
@@ -112,9 +121,11 @@ export function planTrip(
   settings: PlanSettings,
   overrides: DayOverride[],
   model: SpeedModel,
+  surface?: number[],
+  searched?: [number, number][],
 ): Plan {
   const total = totalKm(p);
-  const cum = cumulativeEffort(p, model, settings.climbAbility);
+  const cum = cumulativeEffort(p, model, settings.climbAbility, surface, settings.gravelPct ?? 15);
   const totalEffort = cum[cum.length - 1];
 
   const n =
@@ -154,7 +165,7 @@ export function planTrip(
       if (d === n && j !== endIdx) continue;
       if (d < n && j === endIdx) continue;
       if (lockKm != null && Math.abs(cands[j].km - lockKm) > 0.05) continue;
-      const pen = d === n ? 0 : endPenalty(cands[j], settings.endAt);
+      const pen = d === n ? 0 : endPenalty(cands[j], settings.endAt, searched);
       for (let i = j - 1; i >= 0; i--) {
         if (cost[d - 1][i] >= INF) continue;
         const e = cands[j].effort - cands[i].effort;
@@ -226,6 +237,7 @@ export function planTrip(
       endServices: end.stop ? end.stop.services : noServices(),
       enRoute,
       longestGapKm: gap,
+      ...surfaceFields(p, surface, prev.km, end.km),
       locked: d < n - 1 && ov.endKm != null,
       sleepOk: d === n - 1 || canSleep(end.stop, settings.endAt),
       restAfter: !!ov.restAfter,
@@ -240,4 +252,13 @@ export function planTrip(
 
 export function dayPoint(p: Profile, km: number) {
   return pointAtKm(p, km);
+}
+
+function surfaceFields(p: Profile, surface: number[] | undefined, a: number, b: number) {
+  const sh = surfaceShare(p, surface, a, b);
+  return {
+    pavedPct: sh.known > 0.05 ? sh.paved / sh.known : null,
+    unpavedPct: sh.known > 0.05 ? sh.unpaved / sh.known : null,
+    surfaceKnownPct: sh.known,
+  };
 }
