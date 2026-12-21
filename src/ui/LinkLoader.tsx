@@ -26,7 +26,7 @@ export default function LinkLoader({ onLoad, busy, compact }: { onLoad: (url: st
       </div>
       {!compact && (
         <small className={bad ? 'warn' : 'hint-light'}>
-          {bad ? `That doesn't look like a route link. Try ${SUPPORTED_SITES}.` : link ? `${link.site} ${link.kind} ${link.id}` : 'Loads public Ride with GPS and Komoot routes and direct .gpx links. For Strava, Garmin and others it points you to the download.'}
+          {bad ? `That doesn't look like a route link. Try ${SUPPORTED_SITES}.` : link ? `${link.site} ${link.kind} ${link.id}` : 'Loads public Ride with GPS routes (with their points of interest) and Komoot tours. For Strava, Garmin and others it points you to the download.'}
         </small>
       )}
     </div>

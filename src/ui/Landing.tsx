@@ -293,7 +293,7 @@ export default function Landing({ onPick, onDrop, onLink, busy }: Props) {
           <button className="primary big" onClick={(e) => { e.stopPropagation(); onPick(); }}>Choose a GPX file</button>
           <LinkLoader onLoad={onLink} busy={busy} />
         </div>
-        <p className="privacy">🔒 Your routes and plans stay in this browser. Only the route line is sent to OpenStreetMap to look up towns and places to stay. A pasted link is fetched through a free public relay, which sees the link.</p>
+        <p className="privacy">🔒 Your routes and plans stay in this browser. Only the route line is sent to OpenStreetMap to look up towns and places to stay. Pasted Ride with GPS and Komoot links are read straight from those sites.</p>
       </section>
     </div>
   );
