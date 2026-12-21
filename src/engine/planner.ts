@@ -186,13 +186,16 @@ export function planTrip(
         let limit = 0;
         if (settings.maxHours) {
           const over = (e * hoursPerEffortKm) / settings.maxHours - 1;
-          if (over > 0) limit += 2 + 10 * over;
+          if (over > 0) limit += 6 + 20 * over;
         }
         if (settings.maxClimb) {
           const over = (cands[j].climb - cands[i].climb) / settings.maxClimb - 1;
-          if (over > 0) limit += 2 + 10 * over;
+          if (over > 0) limit += 6 + 20 * over;
         }
-        const c = cost[d - 1][i] + dev * dev + pen + limit;
+        // Squared error keeps days even; the extra linear term stops the planner from
+        // squeezing in a tiny (or huge) day just to reach a known bed.
+        const far = Math.max(0, Math.abs(dev) - 0.4) * 4;
+        const c = cost[d - 1][i] + dev * dev + far + pen + limit;
         if (c < cost[d][j]) {
           cost[d][j] = c;
           from[d][j] = i;
