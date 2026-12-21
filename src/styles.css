@@ -310,3 +310,10 @@ label.check input { margin-right: 6px; }
 .working-track div { width: 30%; height: 100%; background: #f4a259; animation: slide 1.4s ease-in-out infinite; }
 @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 @media (prefers-reduced-motion: reduce) { .spinner, .working-track div { animation-duration: 3s; } }
+.link-loader { display: flex; flex-direction: column; gap: 6px; max-width: 520px; }
+.link-loader .link-row { display: flex; gap: 8px; }
+.link-loader input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 8px; border: 1px solid #ccc; font-size: 15px; }
+.link-loader.compact input { padding: 6px 8px; font-size: 14px; width: 230px; }
+.link-loader small.warn { color: #e76f51; }
+.final-cta .link-loader { margin: 14px auto 0; }
+.or-link { margin: 14px 0 6px; font-size: 13px; opacity: .75; text-transform: uppercase; letter-spacing: .08em; }
