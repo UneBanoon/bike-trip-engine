@@ -42,7 +42,7 @@ export default function DaysTable({ trip, plan, selectedDay, onSelectDay, onChan
             <th className="n" title="Share of the day on paved roads, from OpenStreetMap">Paved</th>
             <th className="n" title="Real km plus climbing, scaled by your climbing ability">Effort / target</th>
             <th className="n" title="Moving time, then with breaks">Ride / day</th>
-            <th title="Sunset at the day's end, when you'd finish, and typical weather for that date">Daylight and weather</th>
+            <th title="Sunrise and sunset at the day's end, and when you'd finish">Daylight</th>
             <th>At the end</th>
             <th>On the way</th>
             <th>Lodging and notes</th>
@@ -131,13 +131,6 @@ export default function DaysTable({ trip, plan, selectedDay, onSelectDay, onChan
                           🏁 {clock(l.finishMin)}
                           {l.afterDark ? ' after dark' : l.spareMin != null ? ` (${hm(l.spareMin * 60)} spare)` : ''}
                         </div>
-                        {x.weather ? (
-                          <div title={`Average of the same date in the last ${x.weather.years} years`}>
-                            🌡️ {Math.round(x.weather.tmin)}–{Math.round(x.weather.tmax)}°C · 💧 {Math.round(x.weather.rainyPct * 100)}% rainy
-                          </div>
-                        ) : (
-                          <div className="muted">Weather not looked up</div>
-                        )}
                         {x.highM >= 2500 && <div title="Highest point of the day">⛰️ up to {int(x.highM)} m</div>}
                       </>
                     );

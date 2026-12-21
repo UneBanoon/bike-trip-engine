@@ -52,6 +52,8 @@ const PERSONAL: Seed[] = [
   ['Cycling clothing', 'Arm warmers', '1'],
   ['Cycling clothing', 'Knee warmers', '1'],
   ['Cycling clothing', 'Wind jacket', '1'],
+  ['Cycling clothing', 'Rain jacket', '1'],
+  ['Cycling clothing', 'Thermal base layer', '1'],
   ['Cycling clothing', 'Gloves', '2', 'One light, one warm'],
   ['Cycling clothing', 'Buff', '1'],
   ['Cycling clothing', 'Helmet', '1'],
@@ -109,7 +111,7 @@ export function defaultChecklist(riders = ['Me']): Checklist {
   };
 }
 
-/** Suggestions that follow from the plan: weather, camping nights, altitude, long dry stretches, bookings. */
+/** Suggestions that follow from the plan: camping nights, altitude, long dry stretches, bookings. */
 export function planSuggestions(trip: Trip, plan: Plan, extras: DayExtras[]): { key: string; item: CheckItem }[] {
   const out: { key: string; item: CheckItem }[] = [];
   const add = (key: string, section: CheckItem['section'], seed: Seed, shared: boolean, why: string) =>
@@ -125,26 +127,6 @@ export function planSuggestions(trip: Trip, plan: Plan, extras: DayExtras[]): { 
     add('camp', 'packing', ['Camping', 'Sleeping pad', '1'], false, why);
     add('camp', 'packing', ['Camping', 'Headlamp', '1'], false, why);
     add('camp-stove', 'packing', ['Shared gear', 'Stove, fuel and pot', '1'], true, why);
-  }
-
-  const wx = extras.map((x) => x.weather).filter((w): w is NonNullable<typeof w> => !!w);
-  if (wx.length) {
-    const cold = Math.min(...wx.map((w) => w.tmin));
-    const hot = Math.max(...wx.map((w) => w.tmax));
-    const wet = Math.max(...wx.map((w) => w.rainyPct));
-    if (cold < 8) {
-      const why = `Nights as cold as ${Math.round(cold)}°C on these dates`;
-      add('cold', 'packing', ['Cycling clothing', 'Thermal base layer', '1'], false, why);
-      add('cold', 'packing', ['Cycling clothing', 'Toque that fits under the helmet', '1'], false, why);
-      add('cold', 'packing', ['Cycling clothing', 'Tights or leg warmers', '1'], false, why);
-    }
-    if (cold < 0) add('freeze', 'packing', ['Cycling clothing', 'Winter gloves and shoe covers', '1'], false, `Below freezing on some nights (${Math.round(cold)}°C)`);
-    if (wet >= 0.3) {
-      const why = `Rain on up to ${Math.round(wet * 100)}% of years on some days`;
-      add('rain', 'packing', ['Cycling clothing', 'Rain jacket', '1'], false, why);
-      add('rain', 'packing', ['Gear', 'Dry bags for sleeping kit and electronics', '2'], false, why);
-    }
-    if (hot >= 30) add('hot', 'packing', ['Tools and bike', 'Extra water bottle or bladder', '1'], false, `Days up to ${Math.round(hot)}°C`);
   }
 
   const high = Math.max(0, ...extras.map((x) => x.highM));

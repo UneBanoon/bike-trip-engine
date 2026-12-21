@@ -102,7 +102,6 @@ export interface Trip {
   days: DayOverride[];
   model: SpeedModel;
   surface?: number[]; // per profile point: 0 unknown, 1 paved, 2 unpaved
-  weather?: import("./weather").TripWeather;
   checklist?: import("./checklist").Checklist;
   detailed?: [number, number][]; // km ranges already searched for stays, resupply and surface
 }

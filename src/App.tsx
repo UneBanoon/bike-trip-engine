@@ -11,8 +11,6 @@ import type { Trip } from './engine/types';
 import { loadTrips, saveTrips, tripFromFile } from './store';
 import MapView from './ui/MapView';
 import ProfileChart from './ui/ProfileChart';
-import { weatherMissing, weatherPoints } from './engine/extras';
-import { fetchTripWeather } from './engine/weather';
 import ChecklistPanel from './ui/ChecklistPanel';
 import SettingsPanel from './ui/SettingsPanel';
 import DaysTable from './ui/DaysTable';
@@ -42,6 +40,7 @@ export default function App() {
   const tripsRef = useRef(trips);
   tripsRef.current = trips;
 
+  const [hoverKm, setHoverKm] = useState<number | null>(null);
   const trip = trips.find((t) => t.id === currentId) ?? null;
   const plan = useMemo(
     () => (trip ? planTrip(trip.profile, trip.stops, trip.settings, trip.days, trip.model, trip.surface, trip.detailed) : null),
@@ -220,27 +219,8 @@ export default function App() {
       setFindingDay(null);
       noBed = [];
     }
-    await lookUpWeather(tripId, true);
   }
 
-  /** Typical temperatures and rain for each day's end point and date. */
-  async function lookUpWeather(tripId: string, quiet = false) {
-    const t = tripsRef.current.find((x) => x.id === tripId);
-    if (!t) return;
-    const pl = planTrip(t.profile, t.stops, t.settings, t.days, t.model, t.surface, t.detailed);
-    setFinding('Looking up typical weather…');
-    try {
-      const w = await fetchTripWeather(weatherPoints(t, pl));
-      setTrips((ts) =>
-        ts.map((x) => (x.id === tripId ? { ...x, weather: { utcOffsetH: w.utcOffsetH ?? x.weather?.utcOffsetH ?? null, byKey: { ...x.weather?.byKey, ...w.byKey } } } : x)),
-      );
-      if (!quiet) setNotice({ kind: 'info', text: 'Typical weather added for each day, from the same dates in recent years.' });
-    } catch (e) {
-      if (!quiet) setNotice({ kind: 'error', text: `Could not look up the weather: ${(e as Error).message}` });
-    } finally {
-      setFinding(null);
-    }
-  }
 
   async function onAddWaypoints(files: FileList | null) {
     if (!files?.length || !trip) return;
@@ -337,8 +317,6 @@ export default function App() {
               onAddWaypoints={() => waypointInput.current?.click()}
               onFindPlaces={() => findPlaces(trip)}
               onCompletePlan={() => completePlan(trip.id)}
-              onWeather={() => lookUpWeather(trip.id)}
-              weatherMissing={weatherMissing(trip, plan)}
               finding={finding}
             />
             <div className="card">
@@ -355,8 +333,8 @@ export default function App() {
           </aside>
           <main className="main">
             <div className="viz">
-              <MapView trip={trip} plan={plan} selectedDay={selectedDay} onSelectDay={setSelectedDay} onAddStop={addStopAt} />
-              <ProfileChart trip={trip} plan={plan} selectedDay={selectedDay} onSelectDay={setSelectedDay} onAddStop={addStopAt} />
+              <MapView trip={trip} plan={plan} selectedDay={selectedDay} onSelectDay={setSelectedDay} onAddStop={addStopAt} hoverKm={hoverKm} />
+              <ProfileChart trip={trip} plan={plan} selectedDay={selectedDay} onSelectDay={setSelectedDay} onAddStop={addStopAt} onHoverKm={setHoverKm} />
             </div>
             <nav className="tabs">
               {([

@@ -15,9 +15,11 @@ interface Props {
   range?: [number, number];
   height?: number;
   compact?: boolean;
+  /** Tells the map where the pointer is along the route (km), or null when it leaves. */
+  onHoverKm?: (km: number | null) => void;
 }
 
-export default function ProfileChart({ trip, plan, selectedDay, onSelectDay, onAddStop, range, height = 170, compact }: Props) {
+export default function ProfileChart({ trip, plan, selectedDay, onSelectDay, onAddStop, range, height = 170, compact, onHoverKm }: Props) {
   const p = trip.profile;
   const [from, to] = range ?? [0, plan.totalKm];
   const [wrapRef, W] = useWidth<HTMLDivElement>(1000);
@@ -72,8 +74,15 @@ export default function ProfileChart({ trip, plan, selectedDay, onSelectDay, onA
         width={W}
         height={H}
         viewBox={`0 0 ${W} ${H}`}
-        onMouseMove={(e) => setHover(kmFromEvent(e))}
-        onMouseLeave={() => setHover(null)}
+        onMouseMove={(e) => {
+          const km = kmFromEvent(e);
+          setHover(km);
+          onHoverKm?.(km);
+        }}
+        onMouseLeave={() => {
+          setHover(null);
+          onHoverKm?.(null);
+        }}
         onClick={(e) => {
           if (!onAddStop) return;
           const km = kmFromEvent(e);

@@ -10,8 +10,6 @@ interface Props {
   onAddWaypoints: () => void;
   onFindPlaces: () => void;
   onCompletePlan: () => void;
-  onWeather: () => void;
-  weatherMissing: boolean;
   finding: string | null;
 }
 
@@ -27,7 +25,7 @@ function abilityLabel(v: number) {
   return ABILITY_LABELS.find(([max]) => v < max)![1];
 }
 
-export default function SettingsPanel({ trip, plan, onChange, onAddWaypoints, onFindPlaces, onCompletePlan, onWeather, weatherMissing, finding }: Props) {
+export default function SettingsPanel({ trip, plan, onChange, onAddWaypoints, onFindPlaces, onCompletePlan, finding }: Props) {
   const s = trip.settings;
   const set = (patch: Partial<PlanSettings>) => onChange((t) => ({ ...t, settings: { ...t.settings, ...patch } }));
   const mPerKm = metresPerFlatKm(trip.model, s.climbAbility);
@@ -138,9 +136,6 @@ export default function SettingsPanel({ trip, plan, onChange, onAddWaypoints, on
       <div className="btn-col">
         <button className="primary" disabled={!!finding} onClick={onCompletePlan}>
           {finding ?? 'Complete the plan: stays, resupply, surface'}
-        </button>
-        <button disabled={!!finding} onClick={onWeather}>
-          {weatherMissing ? 'Look up typical weather' : 'Refresh typical weather'}
         </button>
         <button disabled={!!finding} onClick={onFindPlaces}>Find towns along the route again</button>
         <button onClick={onAddWaypoints}>Add stops from GPX or CSV</button>

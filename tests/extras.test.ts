@@ -5,7 +5,6 @@ import { ensureEnds, snapWaypoints } from '../src/engine/stops';
 import { DEFAULT_MODEL } from '../src/engine/model';
 import { planTrip, routeEffort } from '../src/engine/planner';
 import { clock, sunTimes } from '../src/engine/sun';
-import { fetchTripWeather, pointKey, sampleYears } from '../src/engine/weather';
 import type { PlanSettings } from '../src/engine/types';
 
 function gpx(highEle = 2100) {
@@ -71,33 +70,5 @@ describe('limits, bail-outs and altitude', () => {
     const high = routeEffort(highP, DEFAULT_MODEL, 1);
     expect(high).toBeGreaterThan(low * 1.1);
     expect(routeEffort(highP, DEFAULT_MODEL, 1, undefined, 0, false)).toBeCloseTo(low, 0);
-  });
-});
-
-describe('weather', () => {
-  it('averages the same dates over recent years', async () => {
-    const points = [
-      { date: '2027-07-01', lat: 50, lon: -115 },
-      { date: '2027-07-02', lat: 50.5, lon: -115 },
-    ];
-    const years = sampleYears(points, new Date('2027-01-10'));
-    expect(years).toEqual([-1, -2, -3]);
-    const urls: string[] = [];
-    const fake = (async (url: string) => {
-      urls.push(url);
-      const y = /start_date=(\d{4})/.exec(url)![1];
-      const loc = (rain: number) => ({
-        utc_offset_seconds: -21600,
-        daily: { time: [`${y}-07-01`, `${y}-07-02`], temperature_2m_max: [24, 26], temperature_2m_min: [8, 10], precipitation_sum: [rain, 0] },
-      });
-      return new Response(JSON.stringify([loc(y === '2026' ? 5 : 0), loc(0)]), { status: 200 });
-    }) as typeof fetch;
-    const w = await fetchTripWeather(points, fake);
-    expect(urls).toHaveLength(3);
-    expect(w.utcOffsetH).toBe(-6);
-    const d1 = w.byKey[pointKey(points[0])];
-    expect(d1.tmax).toBe(24);
-    expect(d1.rainyPct).toBeCloseTo(1 / 3);
-    expect(w.byKey[pointKey(points[1])].tmin).toBe(10);
   });
 });

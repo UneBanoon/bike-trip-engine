@@ -26,7 +26,7 @@ export function sunTimes(dateIso: string, lat: number, lon: number, utcOffsetH: 
   return { sunrise: noon - 4 * ha, sunset: noon + 4 * ha };
 }
 
-/** A rough UTC offset from longitude, used until the weather lookup returns the real one. */
+/** A rough UTC offset from longitude (time zones roughly follow 15° bands). */
 export function offsetFromLon(lon: number): number {
   return Math.round(lon / 15);
 }

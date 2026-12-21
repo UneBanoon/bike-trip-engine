@@ -12,7 +12,6 @@ const day = (i: number, camp: boolean): PlannedDay =>
 const plan = { days: [day(0, true), day(1, false), day(2, false)] } as unknown as Plan;
 const extras: DayExtras[] = [0, 1, 2].map((i) => ({
   light: { sunrise: 300, sunset: 1200, startMin: 480, finishMin: 1000, afterDark: false, spareMin: 200 },
-  weather: { tmax: 25, tmin: i === 2 ? 3 : 12, rainMm: 1, rainyPct: 0.1, years: 3 },
   highM: i === 1 ? 3100 : 800,
 }));
 
@@ -21,10 +20,8 @@ describe('checklists', () => {
     const s = planSuggestions({} as Trip, plan, extras);
     const names = s.map((x) => x.item.name);
     expect(names).toContain('Sleeping bag');
-    expect(names).toContain('Thermal base layer');
     expect(names.some((n) => n.startsWith('Altitude'))).toBe(true);
     expect(names.some((n) => n.startsWith('Extra water'))).toBe(true);
-    expect(names).not.toContain('Rain jacket');
     const base = defaultChecklist(['DR', 'CB']);
     const once = withSuggestions(base, s);
     expect(once.items.length).toBeGreaterThan(base.items.length);

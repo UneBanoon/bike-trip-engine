@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import { dayColor, icons, km1 } from '../engine/format';
-import { haversine, sliceProfile } from '../engine/geo';
+import { haversine, pointAtKm, sliceProfile } from '../engine/geo';
 import type { Plan } from '../engine/planner';
 import type { Trip } from '../engine/types';
 
@@ -11,18 +11,21 @@ interface Props {
   selectedDay: number | null;
   onSelectDay: (d: number | null) => void;
   onAddStop: (km: number, name: string) => void;
+  /** Where the pointer is on the elevation chart, in km along the route. */
+  hoverKm?: number | null;
 }
 
 function esc(s: string) {
   return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 }
 
-export default function MapView({ trip, plan, selectedDay, onSelectDay, onAddStop }: Props) {
+export default function MapView({ trip, plan, selectedDay, onSelectDay, onAddStop, hoverKm }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const layer = useRef<L.LayerGroup | null>(null);
   const dayBounds = useRef<L.LatLngBounds[]>([]);
   const fittedTrip = useRef<string | null>(null);
+  const hoverDot = useRef<L.CircleMarker | null>(null);
   const cb = useRef({ onSelectDay, onAddStop });
   cb.current = { onSelectDay, onAddStop };
 
@@ -114,6 +117,27 @@ export default function MapView({ trip, plan, selectedDay, onSelectDay, onAddSto
       input.onkeydown = (ev) => ev.key === 'Enter' && go();
     }
   }, [trip, plan, selectedDay]);
+
+  // Follow the pointer on the elevation chart with a dot on the route.
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    if (hoverKm == null) {
+      hoverDot.current?.remove();
+      hoverDot.current = null;
+      return;
+    }
+    const pt = pointAtKm(trip.profile, hoverKm);
+    const label = `km ${hoverKm.toFixed(1)} · ${Math.round(pt.ele)} m`;
+    if (!hoverDot.current) {
+      hoverDot.current = L.circleMarker([pt.lat, pt.lon], { radius: 8, color: '#fff', weight: 3, fillColor: '#e63946', fillOpacity: 1, interactive: false })
+        .bindTooltip(label, { permanent: true, direction: 'top', offset: [0, -10], className: 'hover-tip' })
+        .addTo(m);
+    } else {
+      hoverDot.current.setLatLng([pt.lat, pt.lon]).setTooltipContent(label);
+      hoverDot.current.bringToFront();
+    }
+  }, [hoverKm, trip.profile]);
 
   useEffect(() => {
     if (selectedDay != null && dayBounds.current[selectedDay] && map.current) {
