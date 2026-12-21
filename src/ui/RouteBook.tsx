@@ -2,11 +2,14 @@ import { dayColor, hm, icons, int, km1, niceDate } from '../engine/format';
 import type { Plan } from '../engine/planner';
 import type { Trip } from '../engine/types';
 import ProfileChart from './ProfileChart';
+import { dayExtras } from '../engine/extras';
+import { clock } from '../engine/sun';
 
 export default function RouteBook({ trip, plan }: { trip: Trip; plan: Plan }) {
   const first = plan.days[0];
   const lastDay = plan.days.at(-1)!;
   const high = Math.max(...trip.profile.ele);
+  const extras = dayExtras(trip, plan);
   return (
     <div className="routebook">
       <div className="toolbar no-print">
@@ -26,6 +29,20 @@ export default function RouteBook({ trip, plan }: { trip: Trip; plan: Plan }) {
           <div><b>{hm(plan.days.reduce((a, d) => a + d.rideSec, 0))}</b><span>ride time</span></div>
         </div>
         <ProfileChart trip={trip} plan={plan} selectedDay={null} onSelectDay={() => {}} height={150} />
+        <ul className="glance">
+          {(() => {
+            const camp = plan.days.slice(0, -1).filter((d) => d.endServices.camp && !d.endServices.hotel).length;
+            const dark = extras.filter((x) => x.light.afterDark).length;
+            const gap = Math.max(0, ...plan.days.map((d) => d.longestGapKm));
+            const paved = plan.days.filter((d) => d.pavedPct != null);
+            const out: string[] = [];
+            if (paved.length) out.push(`About ${Math.round((paved.reduce((a, d) => a + (d.pavedPct ?? 0) * d.km, 0) / paved.reduce((a, d) => a + d.km, 0)) * 100)}% paved.`);
+            if (camp) out.push(`${camp} night${camp > 1 ? 's' : ''} where the only listed bed is a campsite.`);
+            if (dark) out.push(`${dark} day${dark > 1 ? 's finish' : ' finishes'} after dark at your set-off time.`);
+            if (gap > 60) out.push(`Longest stretch with no water or food listed: ${Math.round(gap)} km.`);
+            return out.map((t) => <li key={t}>{t}</li>);
+          })()}
+        </ul>
         <table className="book-summary">
           <thead>
             <tr><th>Day</th><th>Date</th><th>Route</th><th className="n">km</th><th className="n">Climb</th><th className="n">Ride time</th><th>Sleep</th></tr>
@@ -58,6 +75,15 @@ export default function RouteBook({ trip, plan }: { trip: Trip; plan: Plan }) {
                 <span><b>{int(d.descent)}</b> m down</span>
                 <span><b>{hm(d.rideSec)}</b> riding, about {hm(d.daySec)} with stops</span>
                 <span>Effort {Math.round(d.effort)} km</span>
+                {d.pavedPct != null && <span><b>{Math.round(d.pavedPct * 100)}%</b> paved</span>}
+              </div>
+              <div className="stage-stats">
+                <span>☀️ Sunrise {clock(extras[i].light.sunrise)}, sunset {clock(extras[i].light.sunset)}</span>
+                <span className={extras[i].light.afterDark ? 'warn' : ''}>
+                  🏁 Finish about {clock(extras[i].light.finishMin)} leaving at {clock(extras[i].light.startMin)}
+                  {extras[i].light.afterDark ? ', after dark' : ''}
+                </span>
+                {extras[i].highM >= 2500 && <span>⛰️ High point {int(extras[i].highM)} m</span>}
               </div>
             </div>
             <ProfileChart trip={trip} plan={plan} selectedDay={null} onSelectDay={() => {}} range={[d.startKm, d.endKm]} height={130} compact />
@@ -87,6 +113,8 @@ export default function RouteBook({ trip, plan }: { trip: Trip; plan: Plan }) {
                 {d.notes}
               </p>
             )}
+            {d.bailout && <p><b>Bail-out:</b> {d.bailout.name}, {km1(d.bailout.savedKm)} km before the end of the day.</p>}
+            {d.overLimit.length > 0 && <p className="warn">This day is over your {d.overLimit.join(' and ')} limit.</p>}
             {d.restAfter && <p><b>Rest day</b> in {d.endName} after this stage.</p>}
           </section>
         );

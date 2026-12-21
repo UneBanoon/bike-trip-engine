@@ -1,0 +1,35 @@
+import { pointAtKm } from './geo';
+import type { Plan, PlannedDay } from './planner';
+import { dayLight, offsetFromLon, type DayLight } from './sun';
+import type { Trip } from './types';
+
+export interface DayExtras {
+  light: DayLight;
+  highM: number; // highest point of the day
+}
+
+/** Where each riding day ends, and on what date. */
+export function dayEndPoints(trip: Trip, plan: Plan) {
+  return plan.days.map((d) => {
+    const pt = pointAtKm(trip.profile, d.endKm);
+    return { date: d.date, lat: pt.lat, lon: pt.lon };
+  });
+}
+
+export function utcOffset(trip: Trip): number {
+  return offsetFromLon(trip.profile.lon[0]);
+}
+
+export function dayExtras(trip: Trip, plan: Plan): DayExtras[] {
+  const pts = dayEndPoints(trip, plan);
+  const off = utcOffset(trip);
+  const p = trip.profile;
+  return plan.days.map((d: PlannedDay, i) => {
+    let high = -Infinity;
+    for (let k = 0; k < p.dist.length; k++) { const km = p.dist[k] / 1000; if (km >= d.startKm && km <= d.endKm && p.ele[k] > high) high = p.ele[k]; }
+    return {
+      light: dayLight(d.date, pts[i].lat, pts[i].lon, off, trip.settings.startTime, d.daySec),
+      highM: Number.isFinite(high) ? high : 0,
+    };
+  });
+}

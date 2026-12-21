@@ -155,14 +155,15 @@ describe('OpenStreetMap places', () => {
       { type: 'node', id: 6, ...at(40, 0.5), tags: { tourism: 'hotel', name: 'Too far' } },
     ];
     const stops = placesToStops(profile, els);
-    expect(stops.map((s) => s.name)).toEqual(['Hilltown', 'Summit Camp', 'Nowhere']);
+    expect(stops.map((s) => s.name)).toEqual(['Hilltown', 'Water', 'Summit Camp', 'Nowhere']);
     expect(stops[0].services.hotel).toBe(true);
     expect(stops[0].notes).toContain('Hilltown Inn');
-    expect(stops[1].services.camp && stops[1].services.water).toBe(true);
-    expect(stops[2].services.hotel || stops[2].services.camp).toBe(false);
+    expect(stops[1].services.water).toBe(true);
+    expect(stops[2].services.camp && stops[2].services.water).toBe(true);
+    expect(stops[3].services.hotel || stops[3].services.camp).toBe(false);
 
     const merged = mergeStops(profile, ensureEnds(profile, []), stops);
-    expect(merged.added).toBe(3);
+    expect(merged.added).toBe(4);
     const plan = planTrip(profile, merged.stops, { ...settings, dayCount: 3, endAt: ['hotel', 'camp'] }, [], DEFAULT_MODEL);
     for (const d of plan.days) expect(d.sleepOk).toBe(true);
     expect(plan.days.slice(0, -1).map((d) => d.endName)).toEqual(['Hilltown', 'Summit Camp']);
@@ -184,5 +185,30 @@ describe('Overpass error pages', () => {
     const { overpassErrorText } = await import('../src/engine/places');
     const html = '<?xml version="1.0"?><html><body><p><strong style="color:#FF0000">Error</strong>: runtime error: Query timed out in "query" at line 3 after 61 seconds.</p></body></html>';
     expect(overpassErrorText(html)).toContain('Query timed out');
+  });
+});
+
+describe('road surface', () => {
+  it('classifies OSM ways and matches them to the route', async () => {
+    const { classifyWay, matchSurface, surfaceShare } = await import('../src/engine/surface');
+    expect(classifyWay({ highway: 'track' })).toBe(2);
+    expect(classifyWay({ highway: 'primary' })).toBe(1);
+    expect(classifyWay({ highway: 'unclassified', surface: 'gravel' })).toBe(2);
+    expect(classifyWay({ highway: 'unclassified' })).toBe(0);
+    const profile = buildProfile(parseTrackFile(syntheticGpx()).points);
+    const lat = (km: number) => 50 + km / 111.2;
+    const ways = [
+      { cls: 1 as const, pts: [{ lat: lat(0), lon: -115.0001 }, { lat: lat(100), lon: -115.0001 }] },
+      { cls: 2 as const, pts: [{ lat: lat(100), lon: -115.0001 }, { lat: lat(200), lon: -115.0001 }] },
+    ];
+    const surf = matchSurface(profile, ways, 0, 200);
+    const sh = surfaceShare(profile, surf, 0, 200);
+    expect(sh.paved).toBeCloseTo(0.5, 1);
+    expect(sh.unpaved).toBeCloseTo(0.5, 1);
+    // Gravel makes the unpaved half count for more effort.
+    const flat = planTrip(profile, ensureEnds(profile, []), { ...settings, dayCount: 1 }, [], DEFAULT_MODEL);
+    const rough = planTrip(profile, ensureEnds(profile, []), { ...settings, dayCount: 1, gravelPct: 20 }, [], DEFAULT_MODEL, surf);
+    expect(rough.totalEffort - flat.totalEffort).toBeCloseTo(20, 0);
+    expect(rough.days[0].pavedPct).toBeCloseTo(0.5, 1);
   });
 });

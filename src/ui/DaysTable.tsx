@@ -1,4 +1,7 @@
+import { useMemo } from 'react';
 import { dayGpx, download, safeName } from '../engine/export';
+import { dayExtras } from '../engine/extras';
+import { clock } from '../engine/sun';
 import { dayColor, hm, icons, int, km1, niceDate } from '../engine/format';
 import type { Plan } from '../engine/planner';
 import type { DayOverride, Trip } from '../engine/types';
@@ -23,6 +26,7 @@ export function setOverride(t: Trip, d: number, patch: Partial<DayOverride>): Tr
 export default function DaysTable({ trip, plan, selectedDay, onSelectDay, onChange, onFindStays, findingDay }: Props) {
   const ov = (d: number, patch: Partial<DayOverride>) => onChange((t) => setOverride(t, d, patch));
   const last = plan.days.length - 1;
+  const extras = useMemo(() => dayExtras(trip, plan), [trip, plan]);
 
   return (
     <div className="table-wrap">
@@ -35,8 +39,10 @@ export default function DaysTable({ trip, plan, selectedDay, onSelectDay, onChan
             <th className="n">km</th>
             <th className="n">Climb</th>
             <th className="n">Descent</th>
+            <th className="n" title="Share of the day on paved roads, from OpenStreetMap">Paved</th>
             <th className="n" title="Real km plus climbing, scaled by your climbing ability">Effort / target</th>
             <th className="n" title="Moving time, then with breaks">Ride / day</th>
+            <th title="Sunrise and sunset at the day's end, and when you'd finish">Daylight</th>
             <th>At the end</th>
             <th>On the way</th>
             <th>Lodging and notes</th>
@@ -91,6 +97,14 @@ export default function DaysTable({ trip, plan, selectedDay, onSelectDay, onChan
                 <td className="n">{km1(d.km)}</td>
                 <td className="n">{int(d.climb)} m</td>
                 <td className="n">{int(d.descent)} m</td>
+                <td className="n">
+                  {d.pavedPct == null ? <span className="muted">?</span> : `${Math.round(d.pavedPct * 100)}%`}
+                  {d.pavedPct != null && (
+                    <div className="surfbar" title={`${Math.round(d.surfaceKnownPct * 100)}% of the day has a known surface`}>
+                      <span style={{ width: `${d.pavedPct * 100}%` }} />
+                    </div>
+                  )}
+                </td>
                 <td className="n" onClick={(e) => e.stopPropagation()}>
                   <span className={over > 1.2 ? 'warn' : over < 0.8 ? 'low' : ''}>{Math.round(d.effort)}</span> /{' '}
                   <input
@@ -101,10 +115,35 @@ export default function DaysTable({ trip, plan, selectedDay, onSelectDay, onChan
                     onChange={(e) => ov(i, { targetKm: Number(e.target.value) || undefined })}
                   />
                 </td>
-                <td className="n nowrap">{hm(d.rideSec)} / {hm(d.daySec)}</td>
+                <td className="n nowrap">
+                  {hm(d.rideSec)} / {hm(d.daySec)}
+                  {d.overLimit.includes('hours') && <div className="warn small">Over your hours limit</div>}
+                  {d.overLimit.includes('climb') && <div className="warn small">Over your climb limit</div>}
+                </td>
+                <td className="small nowrap">
+                  {(() => {
+                    const x = extras[i];
+                    const l = x.light;
+                    return (
+                      <>
+                        <div title="Sunrise and sunset at the end of the day">☀️ {clock(l.sunrise)}–{clock(l.sunset)}</div>
+                        <div className={l.afterDark ? 'warn' : l.spareMin != null && l.spareMin < 60 ? 'low' : ''}>
+                          🏁 {clock(l.finishMin)}
+                          {l.afterDark ? ' after dark' : l.spareMin != null ? ` (${hm(l.spareMin * 60)} spare)` : ''}
+                        </div>
+                        {x.highM >= 2500 && <div title="Highest point of the day">⛰️ up to {int(x.highM)} m</div>}
+                      </>
+                    );
+                  })()}
+                </td>
                 <td className="icons">
                   {d.endStop ? icons(d.endServices) || 'No services' : null}
                   {!d.sleepOk && <div className="warn small">No place to stay listed here</div>}
+                  {d.bailout && (
+                    <div className="small muted" title="An earlier place to stay if the day goes badly">
+                      Bail-out: {d.bailout.name} ({km1(d.bailout.savedKm)} km short)
+                    </div>
+                  )}
                   {i !== last && (
                     <button
                       className="find-stay"
@@ -136,7 +175,7 @@ export default function DaysTable({ trip, plan, selectedDay, onSelectDay, onChan
               d.restAfter ? (
                 <tr key={`r${i}`} className="rest-row">
                   <td></td>
-                  <td colSpan={11}>Rest day in {d.endName}</td>
+                  <td colSpan={12}>Rest day in {d.endName}</td>
                 </tr>
               ) : null,
             ];
@@ -147,6 +186,7 @@ export default function DaysTable({ trip, plan, selectedDay, onSelectDay, onChan
             <td colSpan={3}>Total, {plan.days.length} riding days{plan.days.some((d) => d.restAfter) ? ` + ${plan.days.filter((d) => d.restAfter).length} rest` : ''}</td>
             <td className="n">{km1(plan.totalKm)}</td>
             <td className="n">{int(plan.totalClimb)} m</td>
+            <td></td>
             <td></td>
             <td className="n">{int(plan.totalEffort)}</td>
             <td className="n">{hm(plan.days.reduce((a, d) => a + d.rideSec, 0))}</td>

@@ -1,3 +1,6 @@
+import { bookingKey } from './checklist';
+import { dayExtras } from './extras';
+import { clock } from './sun';
 import * as XLSX from 'xlsx';
 import { sliceProfile } from './geo';
 import { SERVICE_KEYS, SERVICE_LABELS, type Trip } from './types';
@@ -85,7 +88,8 @@ export function workbook(trip: Trip, plan: Plan, segments: Segment[]): ArrayBuff
     Notes: s.to.notes,
   }));
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(segRows), 'Segments');
-  const dayRows = plan.days.map((d) => ({
+  const ex = dayExtras(trip, plan);
+  const dayRows = plan.days.map((d, i) => ({
     Date: d.date,
     Day: d.index,
     'Start point': d.startName,
@@ -102,6 +106,16 @@ export function workbook(trip: Trip, plan: Plan, segments: Segment[]): ArrayBuff
     'Services at end': servicesText(d.endServices),
     'Services en route': servicesText(d.enRoute),
     'Longest gap w/o water or food (km)': +d.longestGapKm.toFixed(1),
+    'Paved (%)': d.pavedPct == null ? '' : Math.round(d.pavedPct * 100),
+    'High point (m)': Math.round(ex[i].highM),
+    Sunrise: clock(ex[i].light.sunrise),
+    Sunset: clock(ex[i].light.sunset),
+    'Est. finish': clock(ex[i].light.finishMin),
+    'After dark': ex[i].light.afterDark ? 'Y' : '',
+    'Bail-out': d.bailout ? `${d.bailout.name} (${d.bailout.savedKm.toFixed(1)} km short)` : '',
+    'Over limit': d.overLimit.join(', '),
+    'Place to stay': d.endServices.hotel ? 'Hotel' : d.endServices.camp ? 'Camp' : d.sleepOk ? '' : 'None listed',
+    Booked: trip.checklist?.booked?.[bookingKey(d.date, d.endName)] ? 'Y' : '',
     'Rest day after': d.restAfter ? 'Y' : '',
     Lodging: d.lodging,
     Notes: d.notes,
@@ -116,11 +130,34 @@ export function workbook(trip: Trip, plan: Plan, segments: Segment[]): ArrayBuff
     ['Climbing ability (1 = your average)', s.climbAbility],
     ['Flat speed (km/h)', s.flatSpeedKmh],
     ['Breaks (% of ride time)', s.breakPct],
+    ['Gravel slowdown (%)', s.gravelPct ?? 15],
+    ['Slow down at altitude', s.altitude ?? true ? 'Y' : 'N'],
+    ['Set off at', s.startTime ?? '08:00'],
+    ['Max hours a day', s.maxHours ?? ''],
+    ['Max climb a day (m)', s.maxClimb ?? ''],
     ['Model: s per km', m.secPerKm],
     ['Model: s per m climbed', m.secPerClimbM],
     ['Model: s per m descended', m.secPerDescM],
     ['Model source', m.source],
   ];
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(set), 'Settings');
+  const list = trip.checklist;
+  if (list) {
+    for (const [section, sheet] of [['todo', 'To Do'], ['packing', 'Packing List']] as const) {
+      const rows = list.items
+        .filter((i) => i.section === section)
+        .map((i) => ({
+          Category: i.category,
+          [section === 'todo' ? 'Task' : 'Item']: i.name,
+          ...(section === 'packing' ? { Qty: i.qty ?? '' } : {}),
+          Shared: i.shared ? 'Y' : '',
+          ...Object.fromEntries(
+            i.shared ? [['Done (group)', i.done.group ? 'Y' : '']] : list.riders.map((r) => [r, i.done[r] ? 'Y' : '']),
+          ),
+          Notes: [i.notes, i.why ? `Suggested: ${i.why}` : ''].filter(Boolean).join(' · '),
+        }));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), sheet);
+    }
+  }
   return XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
 }

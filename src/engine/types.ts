@@ -77,6 +77,11 @@ export interface PlanSettings {
   breakPct: number; // extra % of ride time for stops
   endAt: ServiceKey[]; // a day should end at a stop with any of these
   v?: number; // settings version
+  gravelPct?: number; // extra time on unpaved surfaces, % (default 15)
+  altitude?: boolean; // slow down above 1,500 m (default on)
+  maxHours?: number | null; // longest day you'll accept, incl. breaks
+  maxClimb?: number | null; // most climbing you'll accept in a day (m)
+  startTime?: string; // when you start riding, HH:MM (default 08:00)
 }
 
 export interface DayOverride {
@@ -96,6 +101,9 @@ export interface Trip {
   settings: PlanSettings;
   days: DayOverride[];
   model: SpeedModel;
+  surface?: number[]; // per profile point: 0 unknown, 1 paved, 2 unpaved
+  checklist?: import("./checklist").Checklist;
+  detailed?: [number, number][]; // km ranges already searched for stays, resupply and surface
 }
 
 export function noServices(): Services {
