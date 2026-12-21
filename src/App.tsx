@@ -67,7 +67,8 @@ export default function App() {
   async function findPlaces(t: Trip) {
     setFinding('Searching OpenStreetMap…');
     try {
-      const els = await fetchPlaces(t.profile, (done, total) => setFinding(`Searching OpenStreetMap… ${done}/${total}`));
+      const res = await fetchPlaces(t.profile, (done, total) => setFinding(`Searching OpenStreetMap… ${done}/${total}`));
+      const els = res.elements;
       setFinding('Placing stops on the route…');
       await new Promise((r) => setTimeout(r, 0));
       const found = placesToStops(t.profile, els);
@@ -78,7 +79,7 @@ export default function App() {
       const sleep = found.filter((s) => s.services.hotel || s.services.camp).length;
       setNotice({
         kind: 'info',
-        text: `Found ${found.length} towns and places along the route (${sleep} with a hotel or campsite): ${result.added} new stops, ${result.updated} existing stops updated. Days now end where you can stay. Check the Stops tab and fix anything OpenStreetMap got wrong.`,
+        text: `Found ${found.length} towns and places along the route (${sleep} with a hotel or campsite): ${result.added} new stops, ${result.updated} existing stops updated. Days now end where you can stay. Check the Stops tab and fix anything OpenStreetMap got wrong.${res.failedChunks ? ` ${res.failedChunks} of ${res.totalChunks} sections of the route could not be searched (${res.lastError}); press the search button again to retry.` : ''}`,
       });
     } catch (e) {
       setNotice({ kind: 'error', text: (e as Error).message });

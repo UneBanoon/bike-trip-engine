@@ -20,7 +20,11 @@ const PLACE_RANK: Record<string, number> = { city: 4, town: 3, village: 2, hamle
 const LODGING = /^(hotel|motel|guest_house|hostel|chalet|apartment)$/;
 const CAMP = /^(camp_site|caravan_site|alpine_hut|wilderness_hut)$/;
 
-export const OVERPASS_URLS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+export const OVERPASS_URLS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+];
 
 /** Route sample points, roughly every `everyKm`, split into chunks for separate queries. */
 export function routeChunks(p: Profile, everyKm = 1.5, chunkKm = 150): string[] {
@@ -42,14 +46,14 @@ export function routeChunks(p: Profile, everyKm = 1.5, chunkKm = 150): string[] 
 }
 
 export function overpassQuery(coords: string): string {
-  return `[out:json][timeout:90];
+  return `[out:json][timeout:60];
 (
   node(around:3000,${coords})[place~"^(city|town|village|hamlet)$"];
   nwr(around:2000,${coords})[tourism~"^(hotel|motel|guest_house|hostel|chalet|apartment|camp_site|caravan_site|alpine_hut|wilderness_hut)$"];
   nwr(around:1500,${coords})[shop~"^(supermarket|convenience|general|grocery)$"];
   node(around:1500,${coords})[amenity~"^(restaurant|fast_food|cafe|pub|drinking_water)$"];
 );
-out center tags;`;
+out center tags qt;`;
 }
 
 interface Poi {
@@ -175,32 +179,86 @@ export function mergeStops(p: Profile, existing: Stop[], found: Stop[]): { stops
   return { stops: sortStops(stops), added, updated };
 }
 
-/** Query Overpass chunk by chunk, trying a second server if the first fails. */
-export async function fetchPlaces(p: Profile, onProgress?: (done: number, total: number) => void): Promise<OsmElement[]> {
-  const chunks = routeChunks(p);
+export interface FetchResult {
+  elements: OsmElement[];
+  failedChunks: number;
+  totalChunks: number;
+  lastError: string | null;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Pull a readable message out of an Overpass error page (HTML or XML). */
+export function overpassErrorText(body: string): string {
+  const m = body.match(/<strong[^>]*>\s*Error<\/strong>:?\s*([\s\S]*?)<\/p>/i) ?? body.match(/runtime error:?\s*([^<\n]+)/i);
+  const raw = m ? m[1] : body.replace(/<[^>]+>/g, ' ');
+  return raw.replace(/\s+/g, ' ').trim().slice(0, 160) || 'empty answer';
+}
+
+async function queryOnce(url: string, coords: string): Promise<OsmElement[]> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 70000);
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: `data=${encodeURIComponent(overpassQuery(coords))}`,
+      signal: ctrl.signal,
+    });
+    const text = await res.text();
+    if (!res.ok) throw new Error(`${res.status === 429 ? 'busy (too many requests)' : `error ${res.status}`}: ${overpassErrorText(text)}`);
+    let json: { elements?: OsmElement[]; remark?: string };
+    try {
+      json = JSON.parse(text);
+    } catch {
+      throw new Error(overpassErrorText(text));
+    }
+    if (json.remark && /error|timed out|out of memory/i.test(json.remark)) throw new Error(json.remark);
+    return json.elements ?? [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Query Overpass in short sections of route. Each section is retried on the
+ * other servers with a pause, and split in half if it still fails, so one
+ * slow area does not sink the whole lookup.
+ */
+export async function fetchPlaces(p: Profile, onProgress?: (done: number, total: number) => void): Promise<FetchResult> {
+  const chunks = routeChunks(p, 2, 60);
   const seen = new Map<string, OsmElement>();
-  for (let i = 0; i < chunks.length; i++) {
-    onProgress?.(i, chunks.length);
-    let lastErr: unknown = null;
-    let ok = false;
-    for (const url of OVERPASS_URLS) {
+  let failed = 0;
+  let lastError: string | null = null;
+
+  async function run(coords: string, depth: number): Promise<boolean> {
+    for (let attempt = 0; attempt < OVERPASS_URLS.length * 2; attempt++) {
+      const url = OVERPASS_URLS[attempt % OVERPASS_URLS.length];
       try {
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: `data=${encodeURIComponent(overpassQuery(chunks[i]))}`,
-        });
-        if (!res.ok) throw new Error(`OpenStreetMap server answered ${res.status}`);
-        const json = (await res.json()) as { elements: OsmElement[] };
-        for (const e of json.elements) seen.set(`${e.type}${e.id}`, e);
-        ok = true;
-        break;
+        for (const e of await queryOnce(url, coords)) seen.set(`${e.type}${e.id}`, e);
+        return true;
       } catch (e) {
-        lastErr = e;
+        lastError = (e as Error).name === 'AbortError' ? 'the server took too long' : (e as Error).message;
+        if (attempt >= OVERPASS_URLS.length - 1) await sleep(2000 * (attempt + 1));
       }
     }
-    if (!ok) throw new Error(`Could not reach OpenStreetMap (${(lastErr as Error)?.message ?? 'network error'}). Try again in a minute.`);
+    const pts = coords.split(',');
+    if (depth < 2 && pts.length >= 8) {
+      const half = Math.floor(pts.length / 4) * 2; // keep lat,lon pairs together
+      const a = await run(pts.slice(0, half + 2).join(','), depth + 1);
+      const b = await run(pts.slice(half).join(','), depth + 1);
+      return a && b;
+    }
+    return false;
+  }
+
+  for (let i = 0; i < chunks.length; i++) {
+    onProgress?.(i, chunks.length);
+    if (!(await run(chunks[i], 0))) failed++;
   }
   onProgress?.(chunks.length, chunks.length);
-  return [...seen.values()];
+  if (failed === chunks.length) {
+    throw new Error(`Could not reach OpenStreetMap: ${lastError ?? 'network error'}. Try again in a few minutes.`);
+  }
+  return { elements: [...seen.values()], failedChunks: failed, totalChunks: chunks.length, lastError };
 }

@@ -176,3 +176,11 @@ describe('OpenStreetMap places', () => {
     expect(overpassQuery(chunks[0])).toContain('around:2000,');
   });
 });
+
+describe('Overpass error pages', () => {
+  it('pulls the message out of an HTML error page', async () => {
+    const { overpassErrorText } = await import('../src/engine/places');
+    const html = '<?xml version="1.0"?><html><body><p><strong style="color:#FF0000">Error</strong>: runtime error: Query timed out in "query" at line 3 after 61 seconds.</p></body></html>';
+    expect(overpassErrorText(html)).toContain('Query timed out');
+  });
+});
