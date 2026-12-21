@@ -144,7 +144,7 @@ export default function DaysTable({ trip, plan, selectedDay, onSelectDay, onChan
                       className="find-stay"
                       disabled={findingDay != null}
                       onClick={(e) => { e.stopPropagation(); onFindStays(i); }}
-                      title="Look up hotels, guest houses and campsites near the end of this day on OpenStreetMap"
+                      title="Look up hotels, guest houses and campsites near the end of this day, and food along it, on Google Maps"
                     >
                       {findingDay === i ? 'Searching…' : '🛏️ Find places to stay'}
                     </button>

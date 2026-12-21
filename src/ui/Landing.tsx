@@ -142,7 +142,7 @@ const STEPS = [
   {
     n: '1',
     title: 'Load your route',
-    text: 'Drop in a GPX from RideWithGPS, Komoot or Garmin. Towns, hotels, campsites and stores along the way are found for you on OpenStreetMap.',
+    text: 'Drop in a GPX from RideWithGPS, Komoot or Garmin. Hotels, campsites, stores and restaurants along the way are found for you on Google Maps.',
     art: (
       <div className="art art-upload">
         <div className="art-box" />
@@ -293,7 +293,7 @@ export default function Landing({ onPick, onDrop, onLink, busy }: Props) {
           <button className="primary big" onClick={(e) => { e.stopPropagation(); onPick(); }}>Choose a GPX file</button>
           <LinkLoader onLoad={onLink} busy={busy} />
         </div>
-        <p className="privacy">🔒 Your routes and plans stay in this browser. Only the route line is sent to OpenStreetMap to look up towns and places to stay. Pasted Ride with GPS and Komoot links are read straight from those sites.</p>
+        <p className="privacy">🔒 Your routes and plans stay in this browser. Only small stretches of the route are sent to Google Maps to look up places to stay and food, and to OpenStreetMap for road surfaces. Pasted Ride with GPS and Komoot links are read straight from those sites.</p>
       </section>
     </div>
   );
