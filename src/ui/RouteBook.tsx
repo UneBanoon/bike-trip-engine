@@ -2,11 +2,14 @@ import { dayColor, hm, icons, int, km1, niceDate } from '../engine/format';
 import type { Plan } from '../engine/planner';
 import type { Trip } from '../engine/types';
 import ProfileChart from './ProfileChart';
+import { dayExtras } from '../engine/extras';
+import { clock } from '../engine/sun';
 
 export default function RouteBook({ trip, plan }: { trip: Trip; plan: Plan }) {
   const first = plan.days[0];
   const lastDay = plan.days.at(-1)!;
   const high = Math.max(...trip.profile.ele);
+  const extras = dayExtras(trip, plan);
   return (
     <div className="routebook">
       <div className="toolbar no-print">
@@ -58,6 +61,20 @@ export default function RouteBook({ trip, plan }: { trip: Trip; plan: Plan }) {
                 <span><b>{int(d.descent)}</b> m down</span>
                 <span><b>{hm(d.rideSec)}</b> riding, about {hm(d.daySec)} with stops</span>
                 <span>Effort {Math.round(d.effort)} km</span>
+                {d.pavedPct != null && <span><b>{Math.round(d.pavedPct * 100)}%</b> paved</span>}
+              </div>
+              <div className="stage-stats">
+                <span>☀️ Sunrise {clock(extras[i].light.sunrise)}, sunset {clock(extras[i].light.sunset)}</span>
+                <span className={extras[i].light.afterDark ? 'warn' : ''}>
+                  🏁 Finish about {clock(extras[i].light.finishMin)} leaving at {clock(extras[i].light.startMin)}
+                  {extras[i].light.afterDark ? ', after dark' : ''}
+                </span>
+                {extras[i].weather && (
+                  <span>
+                    🌡️ Usually {Math.round(extras[i].weather!.tmin)}–{Math.round(extras[i].weather!.tmax)}°C, rain on {Math.round(extras[i].weather!.rainyPct * 100)}% of years
+                  </span>
+                )}
+                {extras[i].highM >= 2500 && <span>⛰️ High point {int(extras[i].highM)} m</span>}
               </div>
             </div>
             <ProfileChart trip={trip} plan={plan} selectedDay={null} onSelectDay={() => {}} range={[d.startKm, d.endKm]} height={130} compact />
@@ -87,6 +104,8 @@ export default function RouteBook({ trip, plan }: { trip: Trip; plan: Plan }) {
                 {d.notes}
               </p>
             )}
+            {d.bailout && <p><b>Bail-out:</b> {d.bailout.name}, {km1(d.bailout.savedKm)} km before the end of the day.</p>}
+            {d.overLimit.length > 0 && <p className="warn">This day is over your {d.overLimit.join(' and ')} limit.</p>}
             {d.restAfter && <p><b>Rest day</b> in {d.endName} after this stage.</p>}
           </section>
         );

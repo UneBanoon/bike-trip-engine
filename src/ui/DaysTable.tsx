@@ -1,4 +1,7 @@
+import { useMemo } from 'react';
 import { dayGpx, download, safeName } from '../engine/export';
+import { dayExtras } from '../engine/extras';
+import { clock } from '../engine/sun';
 import { dayColor, hm, icons, int, km1, niceDate } from '../engine/format';
 import type { Plan } from '../engine/planner';
 import type { DayOverride, Trip } from '../engine/types';
@@ -23,6 +26,7 @@ export function setOverride(t: Trip, d: number, patch: Partial<DayOverride>): Tr
 export default function DaysTable({ trip, plan, selectedDay, onSelectDay, onChange, onFindStays, findingDay }: Props) {
   const ov = (d: number, patch: Partial<DayOverride>) => onChange((t) => setOverride(t, d, patch));
   const last = plan.days.length - 1;
+  const extras = useMemo(() => dayExtras(trip, plan), [trip, plan]);
 
   return (
     <div className="table-wrap">
@@ -38,6 +42,7 @@ export default function DaysTable({ trip, plan, selectedDay, onSelectDay, onChan
             <th className="n" title="Share of the day on paved roads, from OpenStreetMap">Paved</th>
             <th className="n" title="Real km plus climbing, scaled by your climbing ability">Effort / target</th>
             <th className="n" title="Moving time, then with breaks">Ride / day</th>
+            <th title="Sunset at the day's end, when you'd finish, and typical weather for that date">Daylight and weather</th>
             <th>At the end</th>
             <th>On the way</th>
             <th>Lodging and notes</th>
@@ -110,10 +115,42 @@ export default function DaysTable({ trip, plan, selectedDay, onSelectDay, onChan
                     onChange={(e) => ov(i, { targetKm: Number(e.target.value) || undefined })}
                   />
                 </td>
-                <td className="n nowrap">{hm(d.rideSec)} / {hm(d.daySec)}</td>
+                <td className="n nowrap">
+                  {hm(d.rideSec)} / {hm(d.daySec)}
+                  {d.overLimit.includes('hours') && <div className="warn small">Over your hours limit</div>}
+                  {d.overLimit.includes('climb') && <div className="warn small">Over your climb limit</div>}
+                </td>
+                <td className="small nowrap">
+                  {(() => {
+                    const x = extras[i];
+                    const l = x.light;
+                    return (
+                      <>
+                        <div title="Sunrise and sunset at the end of the day">☀️ {clock(l.sunrise)}–{clock(l.sunset)}</div>
+                        <div className={l.afterDark ? 'warn' : l.spareMin != null && l.spareMin < 60 ? 'low' : ''}>
+                          🏁 {clock(l.finishMin)}
+                          {l.afterDark ? ' after dark' : l.spareMin != null ? ` (${hm(l.spareMin * 60)} spare)` : ''}
+                        </div>
+                        {x.weather ? (
+                          <div title={`Average of the same date in the last ${x.weather.years} years`}>
+                            🌡️ {Math.round(x.weather.tmin)}–{Math.round(x.weather.tmax)}°C · 💧 {Math.round(x.weather.rainyPct * 100)}% rainy
+                          </div>
+                        ) : (
+                          <div className="muted">Weather not looked up</div>
+                        )}
+                        {x.highM >= 2500 && <div title="Highest point of the day">⛰️ up to {int(x.highM)} m</div>}
+                      </>
+                    );
+                  })()}
+                </td>
                 <td className="icons">
                   {d.endStop ? icons(d.endServices) || 'No services' : null}
                   {!d.sleepOk && <div className="warn small">No place to stay listed here</div>}
+                  {d.bailout && (
+                    <div className="small muted" title="An earlier place to stay if the day goes badly">
+                      Bail-out: {d.bailout.name} ({km1(d.bailout.savedKm)} km short)
+                    </div>
+                  )}
                   {i !== last && (
                     <button
                       className="find-stay"

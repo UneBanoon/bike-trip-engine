@@ -10,6 +10,8 @@ interface Props {
   onAddWaypoints: () => void;
   onFindPlaces: () => void;
   onCompletePlan: () => void;
+  onWeather: () => void;
+  weatherMissing: boolean;
   finding: string | null;
 }
 
@@ -25,7 +27,7 @@ function abilityLabel(v: number) {
   return ABILITY_LABELS.find(([max]) => v < max)![1];
 }
 
-export default function SettingsPanel({ trip, plan, onChange, onAddWaypoints, onFindPlaces, onCompletePlan, finding }: Props) {
+export default function SettingsPanel({ trip, plan, onChange, onAddWaypoints, onFindPlaces, onCompletePlan, onWeather, weatherMissing, finding }: Props) {
   const s = trip.settings;
   const set = (patch: Partial<PlanSettings>) => onChange((t) => ({ ...t, settings: { ...t.settings, ...patch } }));
   const mPerKm = metresPerFlatKm(trip.model, s.climbAbility);
@@ -92,6 +94,28 @@ export default function SettingsPanel({ trip, plan, onChange, onAddWaypoints, on
         {trip.surface ? null : <small className="hint">Road surfaces are filled in when you complete the plan.</small>}
       </label>
       <div className="field">
+        <span>Daily limits <small>(leave blank for none)</small></span>
+        <div className="limits">
+          <label>
+            Set off at
+            <input type="time" value={s.startTime ?? '08:00'} onChange={(e) => set({ startTime: e.target.value || '08:00' })} />
+          </label>
+          <label>
+            Max hours a day
+            <input type="number" min={2} max={16} step={0.5} placeholder="none" value={s.maxHours ?? ''} onChange={(e) => set({ maxHours: Number(e.target.value) || undefined })} />
+          </label>
+          <label>
+            Max climb a day (m)
+            <input type="number" min={200} step={100} placeholder="none" value={s.maxClimb ?? ''} onChange={(e) => set({ maxClimb: Number(e.target.value) || undefined })} />
+          </label>
+        </div>
+        <label className="check">
+          <input type="checkbox" checked={s.altitude ?? true} onChange={(e) => set({ altitude: e.target.checked })} />
+          Slow down at altitude <small>(about 7% more effort per 1,000 m above 1,500 m)</small>
+        </label>
+        <small className="hint">Hours include breaks. Days that finish after sunset are flagged.</small>
+      </div>
+      <div className="field">
         <span>End each day where there is</span>
         <div className="chips">
           {SERVICE_KEYS.map((k) => (
@@ -114,6 +138,9 @@ export default function SettingsPanel({ trip, plan, onChange, onAddWaypoints, on
       <div className="btn-col">
         <button className="primary" disabled={!!finding} onClick={onCompletePlan}>
           {finding ?? 'Complete the plan: stays, resupply, surface'}
+        </button>
+        <button disabled={!!finding} onClick={onWeather}>
+          {weatherMissing ? 'Look up typical weather' : 'Refresh typical weather'}
         </button>
         <button disabled={!!finding} onClick={onFindPlaces}>Find towns along the route again</button>
         <button onClick={onAddWaypoints}>Add stops from GPX or CSV</button>
