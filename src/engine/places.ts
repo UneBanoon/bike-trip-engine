@@ -27,29 +27,42 @@ export const OVERPASS_URLS = [
 ];
 
 /** Route sample points, roughly every `everyKm`, split into chunks for separate queries. */
-export function routeChunks(p: Profile, everyKm = 1.5, chunkKm = 150): string[] {
+export function routeChunks(p: Profile, everyKm = 1.5, chunkKm = 150, fromKm = 0, toKm = Infinity): string[] {
   const out: string[] = [];
   const stride = Math.max(1, Math.round((everyKm * 1000) / p.step));
   const perChunk = Math.max(2, Math.round(chunkKm / everyKm));
+  const first = Math.max(0, Math.floor((fromKm * 1000) / p.step));
+  const lastIdx = Math.min(p.dist.length - 1, Math.ceil((toKm * 1000) / p.step));
   let cur: string[] = [];
-  for (let i = 0; i < p.dist.length; i += stride) {
+  for (let i = first; i < lastIdx; i += stride) {
     cur.push(`${p.lat[i].toFixed(5)},${p.lon[i].toFixed(5)}`);
     if (cur.length >= perChunk) {
       out.push(cur.join(','));
       cur = [cur[cur.length - 1]];
     }
   }
-  const last = p.dist.length - 1;
+  const last = lastIdx;
   cur.push(`${p.lat[last].toFixed(5)},${p.lon[last].toFixed(5)}`);
   if (cur.length > 1) out.push(cur.join(','));
   return out;
 }
 
-export function overpassQuery(coords: string): string {
+/**
+ * "towns" is the light whole-route search (settlements only).
+ * "stays" is the detailed search for one area: lodging, campsites and shops.
+ */
+export type LookupMode = 'towns' | 'stays';
+
+export function overpassQuery(coords: string, mode: LookupMode = 'stays'): string {
+  if (mode === 'towns') {
+    return `[out:json][timeout:60];
+node(around:3000,${coords})[place~"^(city|town|village)$"];
+out tags qt;`;
+  }
   return `[out:json][timeout:60];
 (
   node(around:3000,${coords})[place~"^(city|town|village|hamlet)$"];
-  nwr(around:2000,${coords})[tourism~"^(hotel|motel|guest_house|hostel|chalet|apartment|camp_site|caravan_site|alpine_hut|wilderness_hut)$"];
+  nwr(around:3000,${coords})[tourism~"^(hotel|motel|guest_house|hostel|chalet|apartment|camp_site|caravan_site|alpine_hut|wilderness_hut)$"];
   nwr(around:1500,${coords})[shop~"^(supermarket|convenience|general|grocery)$"];
   node(around:1500,${coords})[amenity~"^(restaurant|fast_food|cafe|pub|drinking_water)$"];
 );
@@ -110,7 +123,11 @@ export function placesToStops(p: Profile, elements: OsmElement[]): Stop[] {
   // snapWaypoints is per waypoint; keep each POI's own data alongside.
   for (const poi of pois) {
     const r = snapWaypoints(p, [{ name: poi.name || 'POI', lat: poi.lat, lon: poi.lon }], poi.placeRank ? 3 : 2);
-    for (const st of r.stops) snapped.push({ poi, km: st.km });
+    // A place passed twice close together (a wiggly road) is one visit; keep the nearest pass.
+    const passes = [...r.stops].sort((x, y) => (x.offRouteKm ?? 0) - (y.offRouteKm ?? 0));
+    const kept: number[] = [];
+    for (const st of passes) if (kept.every((k) => Math.abs(k - st.km) > 30)) kept.push(st.km);
+    for (const km of kept) snapped.push({ poi, km });
   }
   snapped.sort((a, b) => a.km - b.km);
 
@@ -195,14 +212,14 @@ export function overpassErrorText(body: string): string {
   return raw.replace(/\s+/g, ' ').trim().slice(0, 160) || 'empty answer';
 }
 
-async function queryOnce(url: string, coords: string): Promise<OsmElement[]> {
+async function queryOnce(url: string, coords: string, mode: LookupMode): Promise<OsmElement[]> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 70000);
   try {
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: `data=${encodeURIComponent(overpassQuery(coords))}`,
+      body: `data=${encodeURIComponent(overpassQuery(coords, mode))}`,
       signal: ctrl.signal,
     });
     const text = await res.text();
@@ -225,8 +242,13 @@ async function queryOnce(url: string, coords: string): Promise<OsmElement[]> {
  * other servers with a pause, and split in half if it still fails, so one
  * slow area does not sink the whole lookup.
  */
-export async function fetchPlaces(p: Profile, onProgress?: (done: number, total: number) => void): Promise<FetchResult> {
-  const chunks = routeChunks(p, 2, 60);
+export async function fetchPlaces(
+  p: Profile,
+  onProgress?: (done: number, total: number) => void,
+  opts: { mode?: LookupMode; fromKm?: number; toKm?: number } = {},
+): Promise<FetchResult> {
+  const mode = opts.mode ?? 'stays';
+  const chunks = mode === 'towns' ? routeChunks(p, 3, 200, opts.fromKm, opts.toKm) : routeChunks(p, 1, 60, opts.fromKm, opts.toKm);
   const seen = new Map<string, OsmElement>();
   let failed = 0;
   let lastError: string | null = null;
@@ -235,7 +257,7 @@ export async function fetchPlaces(p: Profile, onProgress?: (done: number, total:
     for (let attempt = 0; attempt < OVERPASS_URLS.length * 2; attempt++) {
       const url = OVERPASS_URLS[attempt % OVERPASS_URLS.length];
       try {
-        for (const e of await queryOnce(url, coords)) seen.set(`${e.type}${e.id}`, e);
+        for (const e of await queryOnce(url, coords, mode)) seen.set(`${e.type}${e.id}`, e);
         return true;
       } catch (e) {
         lastError = (e as Error).name === 'AbortError' ? 'the server took too long' : (e as Error).message;

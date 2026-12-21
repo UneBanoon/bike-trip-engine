@@ -58,7 +58,7 @@ export default function App() {
       findPlaces(t);
       setNotice({
         kind: 'info',
-        text: `Loaded ${t.name}: ${km1(totalKm(t.profile))} km and ${int(t.profile.climb.at(-1)!)} m of climbing, with ${Math.max(0, wp)} waypoint stops${skipped ? ` (${skipped} waypoints were too far from the route and were skipped)` : ''}. Looking up towns, hotels and campsites along it now.`,
+        text: `Loaded ${t.name}: ${km1(totalKm(t.profile))} km and ${int(t.profile.climb.at(-1)!)} m of climbing, with ${Math.max(0, wp)} waypoint stops${skipped ? ` (${skipped} waypoints were too far from the route and were skipped)` : ''}. Looking up the towns along it now.`,
       });
     } catch (e) {
       setNotice({ kind: 'error', text: (e as Error).message });
@@ -68,7 +68,7 @@ export default function App() {
   async function findPlaces(t: Trip) {
     setFinding('Searching OpenStreetMap…');
     try {
-      const res = await fetchPlaces(t.profile, (done, total) => setFinding(`Searching OpenStreetMap… ${done}/${total}`));
+      const res = await fetchPlaces(t.profile, (done, total) => setFinding(`Finding towns… ${done}/${total}`), { mode: 'towns' });
       const els = res.elements;
       setFinding('Placing stops on the route…');
       await new Promise((r) => setTimeout(r, 0));
@@ -77,15 +77,59 @@ export default function App() {
       setTrips((ts) =>
         ts.map((x) => (x.id === t.id ? { ...x, stops: mergeStops(x.profile, x.stops, found).stops, days: x.days.map((d) => ({ ...d, endKm: undefined })) } : x)),
       );
-      const sleep = found.filter((s) => s.services.hotel || s.services.camp).length;
+      const towns = found.filter((s) => s.services.hotel).length;
       setNotice({
         kind: 'info',
-        text: `Found ${found.length} towns and places along the route (${sleep} with a hotel or campsite): ${result.added} new stops, ${result.updated} existing stops updated. Days now end where you can stay. Check the Stops tab and fix anything OpenStreetMap got wrong.${res.failedChunks ? ` ${res.failedChunks} of ${res.totalChunks} sections of the route could not be searched (${res.lastError}); press the search button again to retry.` : ''}`,
+        text: `Found ${found.length} towns and villages along the route (${towns} big enough to count on a bed): ${result.added} new stops, ${result.updated} existing stops updated. Days now end in towns. Use "Find places to stay" on any day to look up hotels and campsites near where it ends.${res.failedChunks ? ` ${res.failedChunks} of ${res.totalChunks} sections of the route could not be searched (${res.lastError}); press the search button again to retry.` : ''}`,
       });
     } catch (e) {
       setNotice({ kind: 'error', text: (e as Error).message });
     } finally {
       setFinding(null);
+    }
+  }
+
+  const [findingDay, setFindingDay] = useState<number | null>(null);
+
+  /** Detailed lookup (hotels, campsites, shops) around where one day ends. */
+  async function findStays(dayIndex: number) {
+    if (!trip || !plan) return;
+    const t = trip;
+    const d = plan.days[dayIndex];
+    const next = plan.days[dayIndex + 1];
+    const fromKm = Math.max(d.startKm + (d.endKm - d.startKm) * 0.5, d.endKm - 25);
+    const toKm = Math.min(next ? next.endKm - 5 : plan.totalKm, d.endKm + 15);
+    setFindingDay(dayIndex);
+    try {
+      const res = await fetchPlaces(t.profile, undefined, { mode: 'stays', fromKm, toKm });
+      const found = placesToStops(t.profile, res.elements).filter((s) => s.km >= fromKm - 1 && s.km <= toKm + 1);
+      const merged = mergeStops(t.profile, t.stops, found);
+      const beds = merged.stops
+        .filter((s) => s.km >= fromKm && s.km <= toKm && (s.services.hotel || s.services.camp))
+        .sort((a, b) => Math.abs(a.km - d.endKm) - Math.abs(b.km - d.endKm));
+      const best = beds[0];
+      setTrips((ts) =>
+        ts.map((x) => {
+          if (x.id !== t.id) return x;
+          const stops = mergeStops(x.profile, x.stops, found).stops;
+          if (!best) return { ...x, stops };
+          const days = [...x.days];
+          while (days.length <= dayIndex) days.push({});
+          days[dayIndex] = { ...days[dayIndex], endKm: best.km };
+          return { ...x, stops, days };
+        }),
+      );
+      const names = beds.slice(0, 4).map((s) => `${s.name} (km ${km1(s.km)})`).join(', ');
+      setNotice({
+        kind: best ? 'info' : 'error',
+        text: best
+          ? `Day ${d.index}: found ${beds.length} place${beds.length > 1 ? 's' : ''} to stay between km ${Math.round(fromKm)} and ${Math.round(toKm)}: ${names}. The day now ends at ${best.name}; change it in the dropdown if you prefer another.`
+          : `Day ${d.index}: OpenStreetMap lists no hotels or campsites between km ${Math.round(fromKm)} and ${Math.round(toKm)}. Try nudging the day's end, or add a stop by hand if you know a place.${res.failedChunks ? ` (Part of the search failed: ${res.lastError})` : ''}`,
+      });
+    } catch (e) {
+      setNotice({ kind: 'error', text: (e as Error).message });
+    } finally {
+      setFindingDay(null);
     }
   }
 
@@ -209,7 +253,7 @@ export default function App() {
                 <button key={k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>{label}</button>
               ))}
             </nav>
-            {tab === 'days' && <DaysTable trip={trip} plan={plan} selectedDay={selectedDay} onSelectDay={setSelectedDay} onChange={update} />}
+            {tab === 'days' && <DaysTable trip={trip} plan={plan} selectedDay={selectedDay} onSelectDay={setSelectedDay} onChange={update} onFindStays={findStays} findingDay={findingDay} />}
             {tab === 'stops' && <StopsTable trip={trip} segments={segments} onChange={update} onAddWaypoints={() => waypointInput.current?.click()} />}
             {tab === 'book' && <RouteBook trip={trip} plan={plan} />}
             {tab === 'model' && <SpeedModelPanel trip={trip} onChange={update} />}

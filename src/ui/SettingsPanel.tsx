@@ -107,7 +107,7 @@ export default function SettingsPanel({ trip, plan, onChange, onAddWaypoints, on
       </div>
       <div className="btn-col">
         <button className="primary" disabled={!!finding} onClick={onFindPlaces}>
-          {finding ?? 'Find towns, hotels and campsites (OpenStreetMap)'}
+          {finding ?? 'Find towns along the route (OpenStreetMap)'}
         </button>
         <button onClick={onAddWaypoints}>Add stops from GPX or CSV</button>
         {pinned && (

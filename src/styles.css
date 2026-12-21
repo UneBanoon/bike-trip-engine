@@ -242,3 +242,5 @@ table.stops input:not([type='checkbox']) { width: 100%; min-width: 140px; }
   .art-row, .art-file { opacity: 1; }
   .art-file { top: 52px; }
 }
+.find-stay { display: block; margin-top: 4px; font-size: 11px; padding: 3px 7px; white-space: nowrap; background: #fff8f0; border-color: #f4c9a0; }
+.find-stay:disabled { opacity: 0.6; cursor: default; }
