@@ -1,5 +1,5 @@
 import { totalKm } from './geo';
-import { newId, snapWaypoints, sortStops } from './stops';
+import { newId, snapToRoute, snapWaypoints, sortStops } from './stops';
 import { SERVICE_KEYS, noServices, type Profile, type Services, type Stop } from './types';
 
 /**
@@ -170,16 +170,18 @@ export function placesToStops(p: Profile, elements: OsmElement[]): Stop[] {
       'From OpenStreetMap',
       lodging.length ? `stay: ${[...new Set(lodging)].slice(0, 4).join(', ')}` : '',
     ].filter(Boolean).join(' · ');
-    out.push({
-      id: newId('o'),
-      name: named.poi.name || describe(services),
-      km: named.km,
-      lat: named.poi.lat,
-      lon: named.poi.lon,
-      services,
-      notes,
-      isTown: !!town,
-    });
+    out.push(
+      snapToRoute(p, {
+        id: newId('o'),
+        name: named.poi.name || describe(services),
+        km: named.km,
+        lat: named.poi.lat,
+        lon: named.poi.lon,
+        services,
+        notes,
+        isTown: !!town,
+      }),
+    );
   }
   return out;
 }
@@ -309,18 +311,69 @@ export function rangeCoords(p: Profile, fromKm: number, toKm: number, everyKm: n
   return routeChunks(p, everyKm, 1e9, Math.max(0, fromKm), toKm)[0] ?? '';
 }
 
+/**
+ * Places to stay and settlements around several stretches of route at once,
+ * one union query: used to search only around where each day is expected to end.
+ */
+export function endsQuery(windows: string[]): string {
+  const parts = windows
+    .filter(Boolean)
+    .map(
+      (c) => `  nwr(around:2500,${c})[tourism~"^(hotel|motel|guest_house|hostel|chalet|apartment|camp_site|caravan_site|alpine_hut|wilderness_hut)$"];
+  node(around:2500,${c})[place~"^(city|town|village|hamlet)$"];`,
+    )
+    .join('\n');
+  return `[out:json][timeout:90];
+(
+${parts}
+);
+out center tags qt;`;
+}
+
+/** Search around each [fromKm, toKm] window in a single request. Point spacing grows with the window so the query stays small. */
+export async function fetchNearEnds(p: Profile, windows: [number, number][]): Promise<OsmElement[]> {
+  if (!windows.length) return [];
+  const coords = windows.map(([a, b]) => rangeCoords(p, a, b, Math.max(1, (b - a) / 25)));
+  return queryWithRetry(endsQuery(coords));
+}
+
 /** Run the per-day detail query, trying each server with a pause between rounds. */
 export async function fetchDetail(p: Profile, dayFromKm: number, endFromKm: number, endToKm: number): Promise<OsmElement[]> {
   const endCoords = rangeCoords(p, endFromKm, endToKm, 1);
   const dayCoords = rangeCoords(p, dayFromKm, endToKm, 0.25);
-  const q = detailQuery(endCoords, dayCoords);
+  return queryWithRetry(detailQuery(endCoords, dayCoords));
+}
+
+/** Live detail about the request in flight, for the status bar. */
+let lookupListener: ((detail: string | null) => void) | null = null;
+export function setLookupListener(fn: ((detail: string | null) => void) | null) {
+  lookupListener = fn;
+}
+const say = (d: string | null) => lookupListener?.(d);
+
+function serverName(url: string): string {
+  return new URL(url).hostname.replace(/^www\./, '');
+}
+
+async function queryWithRetry(q: string): Promise<OsmElement[]> {
   let lastErr = 'network error';
-  for (let attempt = 0; attempt < OVERPASS_URLS.length * 2; attempt++) {
+  const tries = OVERPASS_URLS.length * 2;
+  for (let attempt = 0; attempt < tries; attempt++) {
+    const url = OVERPASS_URLS[attempt % OVERPASS_URLS.length];
+    say(`Waiting for the OpenStreetMap server (${serverName(url)})${attempt ? `, try ${attempt + 1} of ${tries}` : ''}…`);
     try {
-      return await queryOnce(OVERPASS_URLS[attempt % OVERPASS_URLS.length], q);
+      const els = await queryOnce(url, q);
+      say(`Got ${els.length} places back. Placing them on the route…`);
+      return els;
     } catch (e) {
       lastErr = (e as Error).name === 'AbortError' ? 'the server took too long' : (e as Error).message;
-      if (attempt >= OVERPASS_URLS.length - 1) await sleep(2500 * (attempt + 1));
+      if (attempt >= OVERPASS_URLS.length - 1) {
+        const wait = 2500 * (attempt + 1);
+        say(`${serverName(url)} didn't answer (${lastErr.slice(0, 60)}). Trying again in ${Math.round(wait / 1000)} s…`);
+        await sleep(wait);
+      } else {
+        say(`${serverName(url)} is busy. Trying another server…`);
+      }
     }
   }
   throw new Error(`Could not reach OpenStreetMap: ${lastErr}`);

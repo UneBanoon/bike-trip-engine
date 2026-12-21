@@ -1,4 +1,4 @@
-import { between, pointAtKm, totalKm } from './geo';
+import { between, haversine, pointAtKm, totalKm } from './geo';
 import { guessServices, cleanName } from './services';
 import { noServices, type Profile, type RawWaypoint, type Stop } from './types';
 
@@ -56,11 +56,11 @@ export function snapWaypoints(p: Profile, wps: RawWaypoint[], maxOffKm = 1.5) {
         id: newId(),
         name: cleanName(w.name) || 'Waypoint',
         km: p.dist[idx] / 1000,
-        lat: w.lat,
-        lon: w.lon,
+        lat: p.lat[idx],
+        lon: p.lon[idx],
         services: guessServices(w.name, w.desc),
         notes: w.desc ?? '',
-        offRouteKm: d[idx] > 200 ? Math.round(d[idx] / 100) / 10 : undefined,
+        offRouteKm: d[idx] > 100 ? Math.round(d[idx] / 100) / 10 : undefined,
       });
     }
   }
@@ -126,4 +126,16 @@ export function buildSegments(p: Profile, stops: Stop[]): Segment[] {
     });
   }
   return out;
+}
+
+/**
+ * Put a stop exactly on the route at its km, so map markers and exported
+ * coordinates sit on the line. How far the real place is from the route is
+ * kept in offRouteKm when it is more than 100 m.
+ */
+export function snapToRoute(p: Profile, s: Stop): Stop {
+  const pt = pointAtKm(p, s.km);
+  const off = haversine(s.lat, s.lon, pt.lat, pt.lon);
+  const offRouteKm = off > 100 ? Math.max(s.offRouteKm ?? 0, Math.round(off / 100) / 10) : s.offRouteKm;
+  return { ...s, lat: pt.lat, lon: pt.lon, offRouteKm };
 }

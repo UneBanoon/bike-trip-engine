@@ -212,3 +212,30 @@ describe('road surface', () => {
     expect(rough.days[0].pavedPct).toBeCloseTo(0.5, 1);
   });
 });
+
+describe('day-end search', () => {
+  it('builds one query covering every window', async () => {
+    const { endsQuery } = await import('../src/engine/places');
+    const q = endsQuery(['50,-115,50.1,-115', '51,-115,51.1,-115']);
+    expect(q.match(/tourism~/g)).toHaveLength(2);
+    expect(q.match(/place~/g)).toHaveLength(2);
+    expect(q).not.toContain('highway');
+  });
+});
+
+describe('stops on the route', () => {
+  it('puts OpenStreetMap places on the line and notes how far off they are', async () => {
+    const { placesToStops } = await import('../src/engine/places');
+    const { haversine, pointAtKm } = await import('../src/engine/geo');
+    const parsed = parseTrackFile(syntheticGpx(), 'test.gpx');
+    const p = buildProfile(parsed.points);
+    const lat = 50 + 40 / 111.2;
+    const stops = placesToStops(p, [{ type: 'node', id: 1, lat, lon: -115.02, tags: { tourism: 'hotel', name: 'Off Hotel' } }]);
+    expect(stops).toHaveLength(1);
+    const pt = pointAtKm(p, stops[0].km);
+    expect(haversine(stops[0].lat, stops[0].lon, pt.lat, pt.lon)).toBeLessThan(1);
+    expect(stops[0].offRouteKm).toBeCloseTo(1.4, 0);
+    const wp = snapWaypoints(p, parsed.waypoints).stops[0];
+    expect(wp.lon).toBeCloseTo(-115, 6);
+  });
+});
