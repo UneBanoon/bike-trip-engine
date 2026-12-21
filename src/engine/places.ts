@@ -309,11 +309,40 @@ export function rangeCoords(p: Profile, fromKm: number, toKm: number, everyKm: n
   return routeChunks(p, everyKm, 1e9, Math.max(0, fromKm), toKm)[0] ?? '';
 }
 
+/**
+ * Places to stay and settlements around several stretches of route at once,
+ * one union query: used to search only around where each day is expected to end.
+ */
+export function endsQuery(windows: string[]): string {
+  const parts = windows
+    .filter(Boolean)
+    .map(
+      (c) => `  nwr(around:2500,${c})[tourism~"^(hotel|motel|guest_house|hostel|chalet|apartment|camp_site|caravan_site|alpine_hut|wilderness_hut)$"];
+  node(around:2500,${c})[place~"^(city|town|village|hamlet)$"];`,
+    )
+    .join('\n');
+  return `[out:json][timeout:90];
+(
+${parts}
+);
+out center tags qt;`;
+}
+
+/** Search around each [fromKm, toKm] window in a single request. Point spacing grows with the window so the query stays small. */
+export async function fetchNearEnds(p: Profile, windows: [number, number][]): Promise<OsmElement[]> {
+  if (!windows.length) return [];
+  const coords = windows.map(([a, b]) => rangeCoords(p, a, b, Math.max(1, (b - a) / 25)));
+  return queryWithRetry(endsQuery(coords));
+}
+
 /** Run the per-day detail query, trying each server with a pause between rounds. */
 export async function fetchDetail(p: Profile, dayFromKm: number, endFromKm: number, endToKm: number): Promise<OsmElement[]> {
   const endCoords = rangeCoords(p, endFromKm, endToKm, 1);
   const dayCoords = rangeCoords(p, dayFromKm, endToKm, 0.25);
-  const q = detailQuery(endCoords, dayCoords);
+  return queryWithRetry(detailQuery(endCoords, dayCoords));
+}
+
+async function queryWithRetry(q: string): Promise<OsmElement[]> {
   let lastErr = 'network error';
   for (let attempt = 0; attempt < OVERPASS_URLS.length * 2; attempt++) {
     try {

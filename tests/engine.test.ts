@@ -212,3 +212,13 @@ describe('road surface', () => {
     expect(rough.days[0].pavedPct).toBeCloseTo(0.5, 1);
   });
 });
+
+describe('day-end search', () => {
+  it('builds one query covering every window', async () => {
+    const { endsQuery } = await import('../src/engine/places');
+    const q = endsQuery(['50,-115,50.1,-115', '51,-115,51.1,-115']);
+    expect(q.match(/tourism~/g)).toHaveLength(2);
+    expect(q.match(/place~/g)).toHaveLength(2);
+    expect(q).not.toContain('highway');
+  });
+});

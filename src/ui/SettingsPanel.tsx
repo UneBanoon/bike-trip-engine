@@ -134,10 +134,12 @@ export default function SettingsPanel({ trip, plan, onChange, onAddWaypoints, on
         </small>
       </div>
       <div className="btn-col">
-        <button className="primary" disabled={!!finding} onClick={onCompletePlan}>
-          {finding ?? 'Complete the plan: stays, resupply, surface'}
+        <button className="primary" disabled={!!finding} onClick={onFindPlaces}>
+          {finding ?? 'Find places to stay again'}
         </button>
-        <button disabled={!!finding} onClick={onFindPlaces}>Find towns along the route again</button>
+        <button disabled={!!finding} onClick={onCompletePlan} title="Looks up shops, water and road surfaces along every day. One request per day, so it takes a while.">
+          Add resupply and road surface (slower)
+        </button>
         <button onClick={onAddWaypoints}>Add stops from GPX or CSV</button>
         {pinned && (
           <button onClick={() => onChange((t) => ({ ...t, days: t.days.map((d) => ({ ...d, endKm: undefined })) }))}>
