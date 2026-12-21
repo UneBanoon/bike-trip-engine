@@ -25,4 +25,4 @@ The planning logic is in `src/engine/` and has no UI code. The React screens are
 
 ## Hosting
 
-`npm run build` writes the site to `docs/`. GitHub Pages serves it from **Settings → Pages → Deploy from a branch → `/docs`**.
+`npm run build` writes the site to `docs/`. GitHub Pages can serve either the repo root (which forwards to `docs/`) or `/docs` directly. The app source HTML is `app/index.html`.
