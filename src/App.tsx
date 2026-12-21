@@ -15,6 +15,7 @@ import DaysTable from './ui/DaysTable';
 import StopsTable from './ui/StopsTable';
 import RouteBook from './ui/RouteBook';
 import SpeedModelPanel from './ui/SpeedModelPanel';
+import Landing from './ui/Landing';
 
 type Tab = 'days' | 'stops' | 'book' | 'model';
 
@@ -67,7 +68,8 @@ export default function App() {
   async function findPlaces(t: Trip) {
     setFinding('Searching OpenStreetMap…');
     try {
-      const els = await fetchPlaces(t.profile, (done, total) => setFinding(`Searching OpenStreetMap… ${done}/${total}`));
+      const res = await fetchPlaces(t.profile, (done, total) => setFinding(`Searching OpenStreetMap… ${done}/${total}`));
+      const els = res.elements;
       setFinding('Placing stops on the route…');
       await new Promise((r) => setTimeout(r, 0));
       const found = placesToStops(t.profile, els);
@@ -78,7 +80,7 @@ export default function App() {
       const sleep = found.filter((s) => s.services.hotel || s.services.camp).length;
       setNotice({
         kind: 'info',
-        text: `Found ${found.length} towns and places along the route (${sleep} with a hotel or campsite): ${result.added} new stops, ${result.updated} existing stops updated. Days now end where you can stay. Check the Stops tab and fix anything OpenStreetMap got wrong.`,
+        text: `Found ${found.length} towns and places along the route (${sleep} with a hotel or campsite): ${result.added} new stops, ${result.updated} existing stops updated. Days now end where you can stay. Check the Stops tab and fix anything OpenStreetMap got wrong.${res.failedChunks ? ` ${res.failedChunks} of ${res.totalChunks} sections of the route could not be searched (${res.lastError}); press the search button again to retry.` : ''}`,
       });
     } catch (e) {
       setNotice({ kind: 'error', text: (e as Error).message });
@@ -168,7 +170,7 @@ export default function App() {
       )}
 
       {!trip || !plan ? (
-        <Welcome onPick={() => newTripInput.current?.click()} onDrop={onNewTrip} />
+        <Landing onPick={() => newTripInput.current?.click()} onDrop={onNewTrip} />
       ) : (
         <div className="layout">
           <aside className="sidebar">
@@ -214,30 +216,6 @@ export default function App() {
           </main>
         </div>
       )}
-    </div>
-  );
-}
-
-function Welcome({ onPick, onDrop }: { onPick: () => void; onDrop: (f: FileList | null) => void }) {
-  const [over, setOver] = useState(false);
-  return (
-    <div className="welcome">
-      <div
-        className={`dropzone ${over ? 'over' : ''}`}
-        onDragOver={(e) => { e.preventDefault(); setOver(true); }}
-        onDragLeave={() => setOver(false)}
-        onDrop={(e) => { e.preventDefault(); setOver(false); onDrop(e.dataTransfer.files); }}
-      >
-        <h1>Plan a bikepacking trip</h1>
-        <p>Drop a route GPX here (for example one exported from RideWithGPS), or</p>
-        <button className="primary big" onClick={onPick}>Choose a GPX file</button>
-        <ol className="steps">
-          <li><b>Load the route.</b> Waypoints in the GPX become stops. Names tagged <code>[s]</code> or <code>[AS]</code> count as all services, <code>[NS]</code> as none.</li>
-          <li><b>Set how far you want to ride each day</b> and how strong a climber you are. Hilly days count for more, so they get fewer real km.</li>
-          <li><b>Adjust.</b> Pin a day's end to a town, add rest days, lodging and notes, then export an Excel itinerary, per-day GPX files and a route book.</li>
-        </ol>
-        <p className="hint">Everything stays in this browser. Nothing is uploaded.</p>
-      </div>
     </div>
   );
 }
