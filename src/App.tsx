@@ -3,7 +3,6 @@ import { parseTrackFile, parseWaypointCsv } from './engine/parse';
 import { planTrip } from './engine/planner';
 import { buildSegments, ensureEnds, snapWaypoints, sortStops, makeStopAtKm } from './engine/stops';
 import { fetchDetail, fetchNearEnds, mergeStops, setLookupListener, placesToStops } from './engine/places';
-import { totalKm } from './engine/geo';
 import { classifyWay, matchSurface, type WayGeom } from './engine/surface';
 import type { Plan } from './engine/planner';
 import { download, fullGpx, safeName, workbook } from './engine/export';
@@ -57,6 +56,35 @@ export default function App() {
     () => (trip ? planTrip(trip.profile, trip.stops, trip.settings, trip.days, trip.model, trip.surface, trip.detailed) : null),
     [trip],
   );
+  /** Where each day would end if beds were everywhere: the even split from days and distance. */
+  function idealEnds(t: Trip): number[] {
+    return planTrip(t.profile, ensureEnds(t.profile, []), t.settings, t.days, t.model, t.surface).days.slice(0, -1).map((d) => d.endKm);
+  }
+  const inSearched = (t: Trip, km: number) => (t.detailed ?? []).some(([a, b]) => km >= a && km <= b);
+
+  // When the days, distance or other settings move a day's end somewhere not
+  // searched yet, look for places to stay there automatically.
+  const unsearchedEnds = useMemo(() => {
+    if (!trip || !plan) return '';
+    const fromPlan = plan.days.slice(0, -1).filter((d) => !d.sleepOk && !d.locked).map((d) => d.endKm);
+    return [...fromPlan, ...idealEnds(trip)]
+      .filter((km) => !inSearched(trip, km))
+      .map((km) => Math.round(km))
+      .join(',');
+  }, [trip, plan]);
+  const lastAutoSearch = useRef('');
+  useEffect(() => {
+    if (!unsearchedEnds || !trip || finding || findingDay != null || !trip.detailed?.length) return;
+    const key = `${trip.id}:${unsearchedEnds}`;
+    if (lastAutoSearch.current === key) return; // tried these already (e.g. the server was down)
+    const id = trip.id;
+    const timer = setTimeout(() => {
+      lastAutoSearch.current = key;
+      findDayEnds(id);
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [unsearchedEnds, finding, findingDay]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const segments = useMemo(() => (trip ? buildSegments(trip.profile, trip.stops) : []), [trip]);
 
   function update(fn: (t: Trip) => Trip) {
@@ -125,10 +153,13 @@ export default function App() {
         if (!t) return;
         const pl = planTrip(t.profile, t.stops, t.settings, t.days, t.model, t.surface, t.detailed);
         const total = pl.totalKm;
-        const need = pl.days.slice(0, -1).filter((d) => !d.sleepOk && !d.locked);
-        if (!need.length) break;
         const r = radii[round];
-        const windows: [number, number][] = need.map((d) => [Math.max(d.startKm + 5, d.endKm - r), Math.min(total, d.endKm + r)]);
+        // Around days that end with no bed, and (first round) around the even-split
+        // points from your days and distance that nobody has searched yet.
+        const need = pl.days.slice(0, -1).filter((d) => !d.sleepOk && !d.locked).map((d) => d.endKm);
+        if (round === 0) for (const km of idealEnds(t)) if (!inSearched(t, km) && !need.some((n) => Math.abs(n - km) < r)) need.push(km);
+        if (!need.length) break;
+        const windows: [number, number][] = need.map((km) => [Math.max(1, km - r), Math.min(total, km + r)]);
         setFinding(`Searching OpenStreetMap for places to stay within ${r} km of ${need.length} day end${need.length > 1 ? 's' : ''} (round ${round + 1} of ${radii.length})`);
         const els = await fetchNearEnds(t.profile, windows);
         requests++;
@@ -141,9 +172,6 @@ export default function App() {
           ),
         );
       }
-      // Everywhere a day could sensibly end has now been searched, so stop
-      // treating the rest of the route as maybe having a bed.
-      setTrips((ts) => ts.map((x) => (x.id === tripId ? { ...x, detailed: [...(x.detailed ?? []), [0, totalKm(x.profile)]] } : x)));
       await new Promise((r) => setTimeout(r, 80));
       const t = tripsRef.current.find((x) => x.id === tripId);
       if (!t) return;
