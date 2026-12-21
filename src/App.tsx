@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { parseTrackFile, parseWaypointCsv } from './engine/parse';
 import { planTrip } from './engine/planner';
 import { buildSegments, ensureEnds, snapWaypoints, sortStops, makeStopAtKm } from './engine/stops';
-import { fetchDetail, fetchNearEnds, mergeStops, placesToStops } from './engine/places';
+import { fetchDetail, fetchNearEnds, mergeStops, setLookupListener, placesToStops } from './engine/places';
 import { totalKm } from './engine/geo';
 import { classifyWay, matchSurface, type WayGeom } from './engine/surface';
 import type { Plan } from './engine/planner';
@@ -13,6 +13,7 @@ import { loadTrips, saveTrips, tripFromFile } from './store';
 import MapView from './ui/MapView';
 import ProfileChart from './ui/ProfileChart';
 import ChecklistPanel from './ui/ChecklistPanel';
+import WorkingBar from './ui/WorkingBar';
 import SettingsPanel from './ui/SettingsPanel';
 import DaysTable from './ui/DaysTable';
 import StopsTable from './ui/StopsTable';
@@ -32,6 +33,15 @@ export default function App() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [finding, setFinding] = useState<string | null>(null);
   const [findingDay, setFindingDay] = useState<number | null>(null);
+  const [lookupDetail, setLookupDetail] = useState<string | null>(null);
+  useEffect(() => {
+    setLookupListener(setLookupDetail);
+    return () => setLookupListener(null);
+  }, []);
+  const working = finding ?? (findingDay != null ? `Finding places to stay, resupply and road surface for day ${findingDay + 1}…` : null);
+  useEffect(() => {
+    if (!working) setLookupDetail(null);
+  }, [working]);
   const [pending, setPending] = useState<{ trip: Trip; waypointCount: number } | null>(null);
   const newTripInput = useRef<HTMLInputElement>(null);
   const waypointInput = useRef<HTMLInputElement>(null);
@@ -107,7 +117,7 @@ export default function App() {
   async function findDayEnds(tripId: string) {
     const radii = [10, 25, 50];
     let requests = 0;
-    setFinding('Finding places to stay…');
+    setFinding('Estimating where each day ends…');
     try {
       for (let round = 0; round < radii.length; round++) {
         await new Promise((r) => setTimeout(r, 80)); // let React apply the last update
@@ -119,7 +129,7 @@ export default function App() {
         if (!need.length) break;
         const r = radii[round];
         const windows: [number, number][] = need.map((d) => [Math.max(d.startKm + 5, d.endKm - r), Math.min(total, d.endKm + r)]);
-        setFinding(`Finding places to stay… ${need.length} day end${need.length > 1 ? 's' : ''}, within ${r} km`);
+        setFinding(`Searching OpenStreetMap for places to stay within ${r} km of ${need.length} day end${need.length > 1 ? 's' : ''} (round ${round + 1} of ${radii.length})`);
         const els = await fetchNearEnds(t.profile, windows);
         requests++;
         const found = placesToStops(t.profile, els);
@@ -220,7 +230,7 @@ export default function App() {
     const stopAt = Date.now() + 15 * 60 * 1000;
     let noBed: number[] = [];
     let found = 0;
-    setFinding('Completing the plan…');
+    setFinding('Adding resupply and road surface…');
     try {
       for (let i = 0; Date.now() < stopAt; i++) {
         await new Promise((r) => setTimeout(r, 80)); // let React apply the last update
@@ -228,7 +238,7 @@ export default function App() {
         if (!t) return;
         const pl = planTrip(t.profile, t.stops, t.settings, t.days, t.model, t.surface, t.detailed);
         if (i >= pl.days.length) break;
-        setFinding(`Completing the plan… day ${i + 1} of ${pl.days.length}`);
+        setFinding(`Adding resupply and road surface: day ${i + 1} of ${pl.days.length}`);
         setFindingDay(i);
         const r = await detailDay(t, pl, i);
         found += r.found;
@@ -301,6 +311,7 @@ export default function App() {
 
   return (
     <div className="app">
+      <WorkingBar step={working} detail={lookupDetail} />
       <header className="topbar">
         <div className="brand">
           <span className="logo">🚲</span> Bike Trip Engine

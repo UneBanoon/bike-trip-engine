@@ -135,7 +135,7 @@ export default function SettingsPanel({ trip, plan, onChange, onAddWaypoints, on
       </div>
       <div className="btn-col">
         <button className="primary" disabled={!!finding} onClick={onFindPlaces}>
-          {finding ?? 'Find places to stay again'}
+          {finding ? 'Working…' : 'Find places to stay again'}
         </button>
         <button disabled={!!finding} onClick={onCompletePlan} title="Looks up shops, water and road surfaces along every day. One request per day, so it takes a while.">
           Add resupply and road surface (slower)

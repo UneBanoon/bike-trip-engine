@@ -344,14 +344,36 @@ export async function fetchDetail(p: Profile, dayFromKm: number, endFromKm: numb
   return queryWithRetry(detailQuery(endCoords, dayCoords));
 }
 
+/** Live detail about the request in flight, for the status bar. */
+let lookupListener: ((detail: string | null) => void) | null = null;
+export function setLookupListener(fn: ((detail: string | null) => void) | null) {
+  lookupListener = fn;
+}
+const say = (d: string | null) => lookupListener?.(d);
+
+function serverName(url: string): string {
+  return new URL(url).hostname.replace(/^www\./, '');
+}
+
 async function queryWithRetry(q: string): Promise<OsmElement[]> {
   let lastErr = 'network error';
-  for (let attempt = 0; attempt < OVERPASS_URLS.length * 2; attempt++) {
+  const tries = OVERPASS_URLS.length * 2;
+  for (let attempt = 0; attempt < tries; attempt++) {
+    const url = OVERPASS_URLS[attempt % OVERPASS_URLS.length];
+    say(`Waiting for the OpenStreetMap server (${serverName(url)})${attempt ? `, try ${attempt + 1} of ${tries}` : ''}…`);
     try {
-      return await queryOnce(OVERPASS_URLS[attempt % OVERPASS_URLS.length], q);
+      const els = await queryOnce(url, q);
+      say(`Got ${els.length} places back. Placing them on the route…`);
+      return els;
     } catch (e) {
       lastErr = (e as Error).name === 'AbortError' ? 'the server took too long' : (e as Error).message;
-      if (attempt >= OVERPASS_URLS.length - 1) await sleep(2500 * (attempt + 1));
+      if (attempt >= OVERPASS_URLS.length - 1) {
+        const wait = 2500 * (attempt + 1);
+        say(`${serverName(url)} didn't answer (${lastErr.slice(0, 60)}). Trying again in ${Math.round(wait / 1000)} s…`);
+        await sleep(wait);
+      } else {
+        say(`${serverName(url)} is busy. Trying another server…`);
+      }
     }
   }
   throw new Error(`Could not reach OpenStreetMap: ${lastErr}`);
