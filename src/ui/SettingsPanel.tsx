@@ -8,6 +8,8 @@ interface Props {
   plan: Plan;
   onChange: (fn: (t: Trip) => Trip) => void;
   onAddWaypoints: () => void;
+  onFindPlaces: () => void;
+  finding: string | null;
 }
 
 const ABILITY_LABELS: [number, string][] = [
@@ -22,7 +24,7 @@ function abilityLabel(v: number) {
   return ABILITY_LABELS.find(([max]) => v < max)![1];
 }
 
-export default function SettingsPanel({ trip, plan, onChange, onAddWaypoints }: Props) {
+export default function SettingsPanel({ trip, plan, onChange, onAddWaypoints, onFindPlaces, finding }: Props) {
   const s = trip.settings;
   const set = (patch: Partial<PlanSettings>) => onChange((t) => ({ ...t, settings: { ...t.settings, ...patch } }));
   const mPerKm = metresPerFlatKm(trip.model, s.climbAbility);
@@ -84,7 +86,7 @@ export default function SettingsPanel({ trip, plan, onChange, onAddWaypoints }: 
         </label>
       </div>
       <div className="field">
-        <span>Try to end each day at</span>
+        <span>End each day where there is</span>
         <div className="chips">
           {SERVICE_KEYS.map((k) => (
             <label key={k} className={`chip ${s.endAt.includes(k) ? 'on' : ''}`}>
@@ -97,9 +99,16 @@ export default function SettingsPanel({ trip, plan, onChange, onAddWaypoints }: 
             </label>
           ))}
         </div>
-        <small className="hint">{s.endAt.length ? 'Days prefer stops with any of these.' : 'Nothing ticked: days prefer any named stop.'}</small>
+        <small className="hint">
+          {s.endAt.length
+            ? 'Days only end at stops with any of these. If a gap is too long, the day is flagged in red.'
+            : 'Nothing ticked: days end at any named stop.'}
+        </small>
       </div>
       <div className="btn-col">
+        <button className="primary" disabled={!!finding} onClick={onFindPlaces}>
+          {finding ?? 'Find towns, hotels and campsites (OpenStreetMap)'}
+        </button>
         <button onClick={onAddWaypoints}>Add stops from GPX or CSV</button>
         {pinned && (
           <button onClick={() => onChange((t) => ({ ...t, days: t.days.map((d) => ({ ...d, endKm: undefined })) }))}>

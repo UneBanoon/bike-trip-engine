@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { parseTrackFile, parseWaypointCsv } from './engine/parse';
 import { planTrip } from './engine/planner';
 import { buildSegments, ensureEnds, snapWaypoints, sortStops, makeStopAtKm } from './engine/stops';
+import { fetchPlaces, mergeStops, placesToStops } from './engine/places';
 import { download, fullGpx, safeName, workbook } from './engine/export';
 import { totalKm } from './engine/geo';
 import { int, km1 } from './engine/format';
@@ -24,6 +25,7 @@ export default function App() {
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
   const [notice, setNotice] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [finding, setFinding] = useState<string | null>(null);
   const newTripInput = useRef<HTMLInputElement>(null);
   const waypointInput = useRef<HTMLInputElement>(null);
   const tripJsonInput = useRef<HTMLInputElement>(null);
@@ -52,12 +54,36 @@ export default function App() {
       setSelectedDay(null);
       setTab('days');
       const wp = t.stops.length - 2;
+      findPlaces(t);
       setNotice({
         kind: 'info',
-        text: `Loaded ${t.name}: ${km1(totalKm(t.profile))} km and ${int(t.profile.climb.at(-1)!)} m of climbing, with ${Math.max(0, wp)} waypoint stops${skipped ? ` (${skipped} waypoints were too far from the route and were skipped)` : ''}. Set your daily target on the left.`,
+        text: `Loaded ${t.name}: ${km1(totalKm(t.profile))} km and ${int(t.profile.climb.at(-1)!)} m of climbing, with ${Math.max(0, wp)} waypoint stops${skipped ? ` (${skipped} waypoints were too far from the route and were skipped)` : ''}. Looking up towns, hotels and campsites along it now.`,
       });
     } catch (e) {
       setNotice({ kind: 'error', text: (e as Error).message });
+    }
+  }
+
+  async function findPlaces(t: Trip) {
+    setFinding('Searching OpenStreetMap…');
+    try {
+      const els = await fetchPlaces(t.profile, (done, total) => setFinding(`Searching OpenStreetMap… ${done}/${total}`));
+      setFinding('Placing stops on the route…');
+      await new Promise((r) => setTimeout(r, 0));
+      const found = placesToStops(t.profile, els);
+      const result = mergeStops(t.profile, t.stops, found);
+      setTrips((ts) =>
+        ts.map((x) => (x.id === t.id ? { ...x, stops: mergeStops(x.profile, x.stops, found).stops, days: x.days.map((d) => ({ ...d, endKm: undefined })) } : x)),
+      );
+      const sleep = found.filter((s) => s.services.hotel || s.services.camp).length;
+      setNotice({
+        kind: 'info',
+        text: `Found ${found.length} towns and places along the route (${sleep} with a hotel or campsite): ${result.added} new stops, ${result.updated} existing stops updated. Days now end where you can stay. Check the Stops tab and fix anything OpenStreetMap got wrong.`,
+      });
+    } catch (e) {
+      setNotice({ kind: 'error', text: (e as Error).message });
+    } finally {
+      setFinding(null);
     }
   }
 
@@ -151,6 +177,8 @@ export default function App() {
               plan={plan}
               onChange={update}
               onAddWaypoints={() => waypointInput.current?.click()}
+              onFindPlaces={() => findPlaces(trip)}
+              finding={finding}
             />
             <div className="card">
               <h3>Export</h3>

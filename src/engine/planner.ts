@@ -29,6 +29,7 @@ export interface PlannedDay {
   enRoute: Services;
   longestGapKm: number; // longest stretch with no water or grocery stop
   locked: boolean;
+  sleepOk: boolean; // ends at a stop with somewhere to stay (or the finish)
   restAfter: boolean;
   lodging: string;
   notes: string;
@@ -78,11 +79,20 @@ function addDays(iso: string, n: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+// A day ending mid-route or at a stop with nowhere to sleep is only used when
+// there is no other way to split the route (a day ~2.5x the target costs the same).
+const PENALTY_NO_STOP = 6;
+const PENALTY_NO_SLEEP = 3;
+
+export function canSleep(stop: Stop | undefined, endAt: PlanSettings['endAt']): boolean {
+  if (!stop) return false;
+  return !endAt.length || endAt.some((k) => stop.services[k]);
+}
+
 /** How unattractive it is to finish a day at this candidate. */
 function endPenalty(c: Candidate, endAt: PlanSettings['endAt']): number {
-  if (!c.stop) return endAt.length ? 0.6 : 0.15;
-  if (!endAt.length) return 0;
-  return endAt.some((k) => c.stop!.services[k]) ? 0 : 0.35;
+  if (!c.stop) return PENALTY_NO_STOP;
+  return canSleep(c.stop, endAt) ? 0 : PENALTY_NO_SLEEP;
 }
 
 /**
@@ -142,7 +152,7 @@ export function planTrip(
       for (let i = j - 1; i >= 0; i--) {
         if (cost[d - 1][i] >= INF) continue;
         const e = cands[j].effort - cands[i].effort;
-        if (e > target * 3 && d !== n) break;
+        if (e > target * 3.5 && d !== n) break;
         const dev = (e - target) / target;
         const c = cost[d - 1][i] + dev * dev + pen;
         if (c < cost[d][j]) {
@@ -211,6 +221,7 @@ export function planTrip(
       enRoute,
       longestGapKm: gap,
       locked: d < n - 1 && ov.endKm != null,
+      sleepOk: d === n - 1 || canSleep(end.stop, settings.endAt),
       restAfter: !!ov.restAfter,
       lodging: ov.lodging ?? '',
       notes: ov.notes ?? '',

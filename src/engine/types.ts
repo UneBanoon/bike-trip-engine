@@ -55,6 +55,7 @@ export interface Stop {
   services: Services;
   notes: string;
   offRouteKm?: number;
+  isTown?: boolean; // named after an OpenStreetMap town or village
 }
 
 /** Time model: seconds = secPerKm*km + secPerClimbM*climb + secPerDescM*descent */
@@ -74,7 +75,8 @@ export interface PlanSettings {
   climbAbility: number; // multiplier on climbing cost; 1 = calibrated average
   flatSpeedKmh: number; // moving speed on the flat
   breakPct: number; // extra % of ride time for stops
-  endAt: ServiceKey[]; // preferred services where a day ends (any of)
+  endAt: ServiceKey[]; // a day should end at a stop with any of these
+  v?: number; // settings version
 }
 
 export interface DayOverride {

@@ -100,7 +100,10 @@ export default function DaysTable({ trip, plan, selectedDay, onSelectDay, onChan
                   />
                 </td>
                 <td className="n nowrap">{hm(d.rideSec)} / {hm(d.daySec)}</td>
-                <td className="icons">{d.endStop ? icons(d.endServices) || 'No services' : <span className="muted">Not at a stop</span>}</td>
+                <td className="icons">
+                  {d.endStop ? icons(d.endServices) || 'No services' : null}
+                  {!d.sleepOk && <div className="warn small">No place to stay listed here</div>}
+                </td>
                 <td className="icons">
                   {icons(d.enRoute) || <span className="muted">None listed</span>}
                   {d.longestGapKm > 60 && <div className="warn small">{Math.round(d.longestGapKm)} km with no water or food listed</div>}

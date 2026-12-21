@@ -6,6 +6,7 @@ import { buildSegments, ensureEnds, snapWaypoints } from '../src/engine/stops';
 import { DEFAULT_MODEL, effortKm, fitModel } from '../src/engine/model';
 import { planTrip } from '../src/engine/planner';
 import type { PlanSettings } from '../src/engine/types';
+import type { OsmElement } from '../src/engine/places';
 
 // A synthetic 200 km route heading north: flat for 100 km, then a 2,000 m
 // climb over the next 50 km and a 2,000 m descent over the last 50 km.
@@ -136,5 +137,42 @@ describe('route engine', () => {
     const w = parseWaypointCsv('\uFEFFWaypoint,lat,lon\n[s] Comox Ferry (northbound),49.74,-124.92\nAtluck Lake,50.22,-126.92\n');
     expect(w).toHaveLength(2);
     expect(guessServices(w[0].name).grocery).toBe(true);
+  });
+});
+
+describe('OpenStreetMap places', () => {
+  const profile = buildProfile(parseTrackFile(syntheticGpx()).points);
+  const at = (km: number, off = 0.004) => ({ lat: 50 + km / 111.2, lon: -115 + off });
+
+  it('turns towns, lodging and campsites into stops with services', async () => {
+    const { placesToStops, mergeStops } = await import('../src/engine/places');
+    const els: OsmElement[] = [
+      { type: 'node', id: 1, ...at(40), tags: { place: 'town', name: 'Hilltown' } },
+      { type: 'node', id: 2, ...at(40.5), tags: { tourism: 'hotel', name: 'Hilltown Inn' } },
+      { type: 'way', id: 3, center: at(120), tags: { tourism: 'camp_site', name: 'Summit Camp', drinking_water: 'yes' } },
+      { type: 'node', id: 4, ...at(170), tags: { place: 'hamlet', name: 'Nowhere' } },
+      { type: 'node', id: 5, ...at(90), tags: { amenity: 'drinking_water' } },
+      { type: 'node', id: 6, ...at(40, 0.5), tags: { tourism: 'hotel', name: 'Too far' } },
+    ];
+    const stops = placesToStops(profile, els);
+    expect(stops.map((s) => s.name)).toEqual(['Hilltown', 'Summit Camp', 'Nowhere']);
+    expect(stops[0].services.hotel).toBe(true);
+    expect(stops[0].notes).toContain('Hilltown Inn');
+    expect(stops[1].services.camp && stops[1].services.water).toBe(true);
+    expect(stops[2].services.hotel || stops[2].services.camp).toBe(false);
+
+    const merged = mergeStops(profile, ensureEnds(profile, []), stops);
+    expect(merged.added).toBe(3);
+    const plan = planTrip(profile, merged.stops, { ...settings, dayCount: 3, endAt: ['hotel', 'camp'] }, [], DEFAULT_MODEL);
+    for (const d of plan.days) expect(d.sleepOk).toBe(true);
+    expect(plan.days.slice(0, -1).map((d) => d.endName)).toEqual(['Hilltown', 'Summit Camp']);
+  });
+
+  it('splits long routes into query chunks', async () => {
+    const { routeChunks, overpassQuery } = await import('../src/engine/places');
+    const chunks = routeChunks(profile, 1.5, 50);
+    expect(chunks.length).toBeGreaterThanOrEqual(4);
+    expect(chunks.length).toBeLessThanOrEqual(5);
+    expect(overpassQuery(chunks[0])).toContain('around:2000,');
   });
 });
