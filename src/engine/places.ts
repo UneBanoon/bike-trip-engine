@@ -1,6 +1,6 @@
 import { totalKm } from './geo';
 import { newId, snapToRoute, snapWaypoints, sortStops } from './stops';
-import { SERVICE_KEYS, noServices, type Profile, type Services, type Stop } from './types';
+import { SERVICE_KEYS, noServices, type PlanSettings, type Profile, type Services, type Stay, type Stop } from './types';
 
 /**
  * Finds towns, places to stay, campsites and shops along a route using
@@ -96,6 +96,7 @@ interface Poi {
   anchor: boolean; // worth a stop on its own
   city?: string; // town in the place's address (Google)
   google?: boolean;
+  stay?: Stay; // Google place to stay: kept apart from services so the rating filter can hide it
 }
 
 export function poiFromElement(e: OsmElement): Poi | null {
@@ -130,7 +131,13 @@ export function poiFromElement(e: OsmElement): Poi | null {
   if (t.amenity === 'cafe') s.coffee = s.restaurant = anchor = true;
   if (t.amenity === 'drinking_water') s.water = anchor = true;
   const fallback = s.camp ? 'Campsite' : s.hotel ? 'Lodging' : s.grocery ? 'Store' : s.restaurant ? 'Food' : s.water ? 'Water' : '';
-  return { name: t.name || fallback, lat, lon, placeRank: rank, services: s, anchor, city: t['addr:city'], google: t.source === 'google' };
+  let stay: Stay | undefined;
+  if (t.source === 'google' && (s.hotel || s.camp)) {
+    stay = { name: t.name || fallback, kind: s.camp ? 'camp' : 'hotel', reviews: Number(t['google:reviews'] ?? 0) };
+    if (t['google:rating']) stay.rating = Number(t['google:rating']);
+    s.hotel = s.camp = false;
+  }
+  return { name: t.name || fallback, lat, lon, placeRank: rank, services: s, anchor, city: t['addr:city'], google: t.source === 'google', stay };
 }
 
 function describe(s: Services): string {
@@ -166,8 +173,9 @@ export function placesToStops(p: Profile, elements: OsmElement[]): Stop[] {
     for (const x of c) for (const k of SERVICE_KEYS) services[k] ||= x.poi.services[k];
     const byRank = [...c].sort((a, b) => b.poi.placeRank - a.poi.placeRank);
     const town = byRank[0].poi.placeRank ? byRank[0] : null;
-    const named = town ?? c.find((x) => x.poi.services.hotel && x.poi.name) ?? c.find((x) => x.poi.services.camp && x.poi.name) ?? c.find((x) => x.poi.name) ?? c[0];
+    const named = town ?? c.find((x) => (x.poi.services.hotel || x.poi.stay?.kind === 'hotel') && x.poi.name) ?? c.find((x) => (x.poi.services.camp || x.poi.stay) && x.poi.name) ?? c.find((x) => x.poi.name) ?? c[0];
     const lodging = c.filter((x) => (x.poi.services.hotel || x.poi.services.camp) && !x.poi.placeRank && x.poi.name).map((x) => x.poi.name);
+    const stays = dedupeStays(c.map((x) => x.poi.stay).filter((x): x is Stay => !!x));
     // With no OSM town in the group, name it after the town most of its places give as their address.
     const cities = c.map((x) => x.poi.city).filter((x): x is string => !!x);
     const city = cities.sort((a, b) => cities.filter((y) => y === b).length - cities.filter((y) => y === a).length)[0];
@@ -189,6 +197,7 @@ export function placesToStops(p: Profile, elements: OsmElement[]): Stop[] {
         services,
         notes,
         isTown: !!town,
+        ...(stays.length ? { stays } : {}),
       }),
     );
   }
@@ -207,6 +216,11 @@ export function mergeStops(p: Profile, existing: Stop[], found: Stop[]): { stops
       .sort((a, b) => Math.abs(a.km - f.km) - Math.abs(b.km - f.km))[0];
     if (near) {
       let changed = false;
+      if (f.stays?.length) {
+        const before = near.stays?.length ?? 0;
+        near.stays = dedupeStays([...(near.stays ?? []), ...f.stays]);
+        if (near.stays.length > before) changed = true;
+      }
       for (const k of SERVICE_KEYS)
         if (f.services[k] && !near.services[k]) {
           near.services[k] = true;
@@ -224,6 +238,49 @@ export function mergeStops(p: Profile, existing: Stop[], found: Stop[]): { stops
     }
   }
   return { stops: sortStops(stops), added, updated };
+}
+
+function dedupeStays(stays: Stay[]): Stay[] {
+  const seen = new Set<string>();
+  return stays.filter((s) => !seen.has(s.name) && !!seen.add(s.name));
+}
+
+/** Does a place to stay pass the rating filter? Campsites always do. */
+export function stayPasses(s: Stay, settings: Pick<PlanSettings, 'minStars' | 'minReviews'>): boolean {
+  if (s.kind === 'camp') return true;
+  const minStars = settings.minStars ?? 0;
+  const minReviews = settings.minReviews ?? 0;
+  if (minStars > 0 && (s.rating ?? 0) < minStars) return false;
+  if (minReviews > 0 && (s.reviews ?? 0) < minReviews) return false;
+  return true;
+}
+
+function stayLabel(s: Stay): string {
+  return s.rating != null ? `${s.name} (${s.rating.toFixed(1)}★, ${s.reviews ?? 0} reviews)` : s.name;
+}
+
+/**
+ * Stops as the plan sees them: each Google place to stay that passes the rating
+ * filter turns on Hotel or Camp, and a stop left with nothing to offer is hidden.
+ */
+export function effectiveStops(stops: Stop[], settings: Pick<PlanSettings, 'minStars' | 'minReviews'>): Stop[] {
+  const out: Stop[] = [];
+  for (const s of stops) {
+    if (!s.stays?.length) {
+      out.push(s);
+      continue;
+    }
+    const ok = s.stays.filter((x) => stayPasses(x, settings));
+    const services = { ...s.services };
+    if (ok.some((x) => x.kind === 'hotel')) services.hotel = true;
+    if (ok.some((x) => x.kind === 'camp')) services.camp = true;
+    if (!SERVICE_KEYS.some((k) => services[k]) && !s.isTown) continue;
+    const list = [...ok].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0)).slice(0, 4).map(stayLabel);
+    const hidden = s.stays.length - ok.length;
+    const notes = [s.notes, list.length ? `stay: ${list.join(', ')}` : '', hidden ? `${hidden} lower-rated hidden` : ''].filter(Boolean).join(' · ');
+    out.push({ ...s, services, notes });
+  }
+  return out;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

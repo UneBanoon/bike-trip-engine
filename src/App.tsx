@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { parseTrackFile, parseWaypointCsv } from './engine/parse';
 import { planTrip } from './engine/planner';
 import { buildSegments, ensureEnds, snapWaypoints, sortStops, makeStopAtKm } from './engine/stops';
-import { fetchDetail, fetchNearEnds, fetchSurface, mergeStops, setLookupListener, placesToStops, say, type OsmElement } from './engine/places';
+import { effectiveStops, fetchDetail, fetchNearEnds, fetchSurface, mergeStops, setLookupListener, placesToStops, say, type OsmElement } from './engine/places';
 import { googleDay, googleNearEnds } from './engine/google';
 import { classifyWay, matchSurface, type WayGeom } from './engine/surface';
 import type { Plan } from './engine/planner';
@@ -55,9 +55,11 @@ export default function App() {
 
   const [hoverKm, setHoverKm] = useState<number | null>(null);
   const trip = trips.find((t) => t.id === currentId) ?? null;
+  // The trip as shown and planned: places to stay below the rating filter are hidden.
+  const view = useMemo(() => (trip ? { ...trip, stops: effectiveStops(trip.stops, trip.settings) } : null), [trip]);
   const plan = useMemo(
-    () => (trip ? planTrip(trip.profile, trip.stops, trip.settings, trip.days, trip.model, trip.surface, trip.detailed) : null),
-    [trip],
+    () => (view ? planTrip(view.profile, view.stops, view.settings, view.days, view.model, view.surface, view.detailed) : null),
+    [view],
   );
   /** Where each day would end if beds were everywhere: the even split from days and distance. */
   function idealEnds(t: Trip): number[] {
@@ -88,7 +90,7 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [unsearchedEnds, finding, findingDay]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const segments = useMemo(() => (trip ? buildSegments(trip.profile, trip.stops) : []), [trip]);
+  const segments = useMemo(() => (trip ? buildSegments(view!.profile, view!.stops) : []), [trip, view]);
 
   function update(fn: (t: Trip) => Trip) {
     setTrips((ts) => ts.map((t) => (t.id === currentId ? fn(t) : t)));
@@ -177,7 +179,7 @@ export default function App() {
         await new Promise((r) => setTimeout(r, 80)); // let React apply the last update
         const t = tripsRef.current.find((x) => x.id === tripId);
         if (!t) return;
-        const pl = planTrip(t.profile, t.stops, t.settings, t.days, t.model, t.surface, t.detailed);
+        const pl = planTrip(t.profile, effectiveStops(t.stops, t.settings), t.settings, t.days, t.model, t.surface, t.detailed);
         const total = pl.totalKm;
         const r = radii[round];
         // Around days that end with no bed, and (first round) around the even-split
@@ -208,7 +210,7 @@ export default function App() {
       await new Promise((r) => setTimeout(r, 80));
       const t = tripsRef.current.find((x) => x.id === tripId);
       if (!t) return;
-      const pl = planTrip(t.profile, t.stops, t.settings, t.days, t.model, t.surface, t.detailed);
+      const pl = planTrip(t.profile, effectiveStops(t.stops, t.settings), t.settings, t.days, t.model, t.surface, t.detailed);
       const noBed = pl.days.slice(0, -1).filter((d) => !d.sleepOk).map((d) => d.index);
       setNotice({
         kind: noBed.length ? 'error' : 'info',
@@ -261,7 +263,7 @@ export default function App() {
     const merged = mergeStops(t.profile, t.stops, found);
     const beds = last
       ? []
-      : merged.stops
+      : effectiveStops(merged.stops, t.settings)
           .filter((s) => s.km >= endFrom && s.km <= endTo && (s.services.hotel || s.services.camp) && t.settings.endAt.some((k) => s.services[k]))
           .sort((a, b) => Math.abs(a.km - d.endKm) - Math.abs(b.km - d.endKm));
     const best = beds[0];
@@ -315,7 +317,7 @@ export default function App() {
         await new Promise((r) => setTimeout(r, 80)); // let React apply the last update
         const t = tripsRef.current.find((x) => x.id === tripId);
         if (!t) return;
-        const pl = planTrip(t.profile, t.stops, t.settings, t.days, t.model, t.surface, t.detailed);
+        const pl = planTrip(t.profile, effectiveStops(t.stops, t.settings), t.settings, t.days, t.model, t.surface, t.detailed);
         if (i >= pl.days.length) break;
         setFinding(`Adding resupply and road surface: day ${i + 1} of ${pl.days.length}`);
         setFindingDay(i);
@@ -448,8 +450,8 @@ export default function App() {
             <div className="card">
               <h3>Export</h3>
               <div className="btn-col">
-                <button onClick={() => download(`${safeName(trip.name)}.xlsx`, workbook(trip, plan, segments), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')}>Excel itinerary (Segments + Days)</button>
-                <button onClick={() => download(`${safeName(trip.name)}.gpx`, fullGpx(trip, plan), 'application/gpx+xml')}>Full route GPX with stops</button>
+                <button onClick={() => download(`${safeName(trip.name)}.xlsx`, workbook(view!, plan, segments), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')}>Excel itinerary (Segments + Days)</button>
+                <button onClick={() => download(`${safeName(trip.name)}.gpx`, fullGpx(view!, plan), 'application/gpx+xml')}>Full route GPX with stops</button>
                 <button onClick={() => setTab('book')}>Printable route book</button>
                 <button onClick={() => download(`${safeName(trip.name)}.trip.json`, JSON.stringify(trip), 'application/json')}>Save trip file</button>
                 <button className="danger" onClick={deleteTrip}>Delete this trip</button>
@@ -459,13 +461,13 @@ export default function App() {
           </aside>
           <main className="main">
             <div className="viz">
-              <MapView trip={trip} plan={plan} selectedDay={selectedDay} onSelectDay={setSelectedDay} onAddStop={addStopAt} hoverKm={hoverKm} />
-              <ProfileChart trip={trip} plan={plan} selectedDay={selectedDay} onSelectDay={setSelectedDay} onAddStop={addStopAt} onHoverKm={setHoverKm} />
+              <MapView trip={view!} plan={plan} selectedDay={selectedDay} onSelectDay={setSelectedDay} onAddStop={addStopAt} hoverKm={hoverKm} />
+              <ProfileChart trip={view!} plan={plan} selectedDay={selectedDay} onSelectDay={setSelectedDay} onAddStop={addStopAt} onHoverKm={setHoverKm} />
             </div>
             <nav className="tabs">
               {([
                 ['days', `Days (${plan.days.length})`],
-                ['stops', `Stops & segments (${trip.stops.length})`],
+                ['stops', `Stops & segments (${view!.stops.length})`],
                 ['book', 'Route book'],
                 ['lists', 'To do and packing'],
                 ['model', 'Speed model'],
@@ -473,10 +475,10 @@ export default function App() {
                 <button key={k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>{label}</button>
               ))}
             </nav>
-            {tab === 'days' && <DaysTable trip={trip} plan={plan} selectedDay={selectedDay} onSelectDay={setSelectedDay} onChange={update} onFindStays={findStays} findingDay={findingDay} />}
-            {tab === 'stops' && <StopsTable trip={trip} segments={segments} onChange={update} onAddWaypoints={() => waypointInput.current?.click()} />}
-            {tab === 'book' && <RouteBook trip={trip} plan={plan} />}
-            {tab === 'lists' && <ChecklistPanel trip={trip} plan={plan} onChange={update} />}
+            {tab === 'days' && <DaysTable trip={view!} plan={plan} selectedDay={selectedDay} onSelectDay={setSelectedDay} onChange={update} onFindStays={findStays} findingDay={findingDay} />}
+            {tab === 'stops' && <StopsTable trip={view!} segments={segments} onChange={update} onAddWaypoints={() => waypointInput.current?.click()} />}
+            {tab === 'book' && <RouteBook trip={view!} plan={plan} />}
+            {tab === 'lists' && <ChecklistPanel trip={view!} plan={plan} onChange={update} />}
             {tab === 'model' && <SpeedModelPanel trip={trip} onChange={update} />}
           </main>
         </div>

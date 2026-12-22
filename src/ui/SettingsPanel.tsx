@@ -1,4 +1,5 @@
 import { metresPerFlatKm } from '../engine/model';
+import { stayPasses } from '../engine/places';
 import type { Plan } from '../engine/planner';
 import { int, km1 } from '../engine/format';
 import { SERVICE_ICONS, SERVICE_KEYS, SERVICE_LABELS, type PlanSettings, type Trip } from '../engine/types';
@@ -21,6 +22,22 @@ const ABILITY_LABELS: [number, string][] = [
   [10, 'Slow climber'],
 ];
 
+const STAR_OPTIONS: [number, string][] = [
+  [0, 'Any rating'],
+  [3, '3★ and up'],
+  [3.5, '3.5★ and up'],
+  [4, '4★ and up'],
+  [4.5, '4.5★ and up'],
+];
+const REVIEW_OPTIONS: [number, string][] = [
+  [0, 'Any number of reviews'],
+  [10, '10+ reviews'],
+  [25, '25+ reviews'],
+  [50, '50+ reviews'],
+  [100, '100+ reviews'],
+  [250, '250+ reviews'],
+];
+
 function abilityLabel(v: number) {
   return ABILITY_LABELS.find(([max]) => v < max)![1];
 }
@@ -30,6 +47,7 @@ export default function SettingsPanel({ trip, plan, onChange, onAddWaypoints, on
   const set = (patch: Partial<PlanSettings>) => onChange((t) => ({ ...t, settings: { ...t.settings, ...patch } }));
   const mPerKm = metresPerFlatKm(trip.model, s.climbAbility);
   const pinned = trip.days.some((d) => d.endKm != null);
+  const hiddenStays = trip.stops.reduce((n, st) => n + (st.stays ?? []).filter((x) => !stayPasses(x, s)).length, 0);
 
   return (
     <div className="card settings">
@@ -94,6 +112,22 @@ export default function SettingsPanel({ trip, plan, onChange, onAddWaypoints, on
           {s.endAt.length
             ? 'Days only end at stops with any of these. If a gap is too long, the day is flagged in red.'
             : 'Nothing ticked: days end at any named stop.'}
+        </small>
+      </div>
+      <div className="field">
+        <span>Only show hotels with</span>
+        <div className="row">
+          <select value={s.minStars ?? 0} onChange={(e) => set({ minStars: Number(e.target.value) })} aria-label="Minimum Google rating">
+            {STAR_OPTIONS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+          </select>
+          <select value={s.minReviews ?? 0} onChange={(e) => set({ minReviews: Number(e.target.value) })} aria-label="Minimum number of Google reviews">
+            {REVIEW_OPTIONS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+          </select>
+        </div>
+        <small className="hint">
+          {hiddenStays
+            ? `${hiddenStays} hotel${hiddenStays > 1 ? 's' : ''} hidden. Campsites are always shown. If a day loses its bed, press "Find places to stay again" to search further out.`
+            : 'Uses Google review stars and review counts. Campsites are always shown.'}
         </small>
       </div>
       <div className="btn-col">
