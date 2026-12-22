@@ -56,6 +56,15 @@ export interface Stop {
   notes: string;
   offRouteKm?: number;
   isTown?: boolean; // named after an OpenStreetMap town or village
+  stays?: Stay[]; // places to stay from Google Maps, shown or hidden by the rating filter
+}
+
+/** One place to stay from Google Maps, with its guest rating. */
+export interface Stay {
+  name: string;
+  kind: 'hotel' | 'camp';
+  rating?: number; // 1-5 stars from Google reviews
+  reviews?: number; // number of Google reviews
 }
 
 /** Time model: seconds = secPerKm*km + secPerClimbM*climb + secPerDescM*descent */
@@ -76,6 +85,8 @@ export interface PlanSettings {
   flatSpeedKmh: number; // moving speed on the flat
   breakPct: number; // extra % of ride time for stops
   endAt: ServiceKey[]; // a day should end at a stop with any of these
+  minStars?: number; // hide hotels rated below this on Google (0 = any)
+  minReviews?: number; // hide hotels with fewer Google reviews than this (0 = any)
   v?: number; // settings version
 }
 

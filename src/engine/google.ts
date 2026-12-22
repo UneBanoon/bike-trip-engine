@@ -14,6 +14,8 @@ export const GOOGLE_MAPS_KEY: string = import.meta.env.VITE_GOOGLE_MAPS_KEY ?? '
 
 const SEARCH_URL = 'https://places.googleapis.com/v1/places:searchText';
 const FIELDS = 'places.id,places.displayName,places.location,places.types,places.addressComponents,nextPageToken';
+/** Ratings cost more per search (Google's Enterprise tier), so only places-to-stay searches ask for them. */
+const STAY_FIELDS = `${FIELDS},places.rating,places.userRatingCount`;
 
 export interface GooglePlace {
   id: string;
@@ -21,6 +23,8 @@ export interface GooglePlace {
   location?: { latitude: number; longitude: number };
   types?: string[];
   addressComponents?: { longText?: string; types?: string[] }[];
+  rating?: number;
+  userRatingCount?: number;
 }
 
 export interface Rect {
@@ -52,6 +56,8 @@ export function googleToElement(g: GooglePlace): OsmElement | null {
   if (!tags.tourism && !tags.shop && !tags.amenity) return null;
   const city = g.addressComponents?.find((c) => c.types?.includes('locality'))?.longText;
   if (city) tags['addr:city'] = city;
+  if (g.rating != null) tags['google:rating'] = String(g.rating);
+  tags['google:reviews'] = String(g.userRatingCount ?? 0);
   return { type: 'node', id: hashId(g.id), lat: g.location.latitude, lon: g.location.longitude, tags };
 }
 
@@ -89,7 +95,7 @@ export function routeRects(p: Profile, fromKm: number, toKm: number, segKm = 10,
 
 export class GoogleError extends Error {}
 
-async function searchOnce(query: string, rect: Rect, pageToken?: string): Promise<{ places: GooglePlace[]; next?: string }> {
+async function searchOnce(query: string, rect: Rect, fields: string, pageToken?: string): Promise<{ places: GooglePlace[]; next?: string }> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 30000);
   try {
@@ -97,7 +103,7 @@ async function searchOnce(query: string, rect: Rect, pageToken?: string): Promis
     try {
       res = await fetch(SEARCH_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': GOOGLE_MAPS_KEY, 'X-Goog-FieldMask': FIELDS },
+        headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': GOOGLE_MAPS_KEY, 'X-Goog-FieldMask': fields },
         body: JSON.stringify({ textQuery: query, locationRestriction: { rectangle: rect }, pageSize: 20, ...(pageToken ? { pageToken } : {}) }),
         signal: ctrl.signal,
       });
@@ -118,11 +124,11 @@ async function searchOnce(query: string, rect: Rect, pageToken?: string): Promis
 }
 
 /** One query in one box, following up to `maxPages` pages when a box is full. */
-async function searchBox(query: string, rect: Rect, maxPages = 2): Promise<GooglePlace[]> {
+async function searchBox(query: string, rect: Rect, fields: string, maxPages = 2): Promise<GooglePlace[]> {
   const out: GooglePlace[] = [];
   let token: string | undefined;
   for (let page = 0; page < maxPages; page++) {
-    const r = await searchOnce(query, rect, token);
+    const r = await searchOnce(query, rect, fields, token);
     out.push(...r.places);
     if (!r.next || r.places.length < 20) break;
     token = r.next;
@@ -151,7 +157,8 @@ async function pool<T>(tasks: (() => Promise<T>)[], size: number, onDone?: (done
  * each once. `report` gets a line for the status bar.
  */
 export async function googleSearch(rects: Rect[], queries: string[], report?: (line: string) => void): Promise<OsmElement[]> {
-  const tasks = rects.flatMap((r) => queries.map((q) => () => searchBox(q, r)));
+  const fields = queries === STAY_QUERIES ? STAY_FIELDS : FIELDS;
+  const tasks = rects.flatMap((r) => queries.map((q) => () => searchBox(q, r, fields)));
   report?.(`Asking Google Maps (${tasks.length} searches)…`);
   const results = await pool(tasks, 4, (d) => report?.(`Asking Google Maps: ${d} of ${tasks.length} searches done…`));
   const seen = new Set<string>();

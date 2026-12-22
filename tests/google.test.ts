@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildProfile } from '../src/engine/geo';
 import { parseTrackFile } from '../src/engine/parse';
 import { googleToElement, routeRects, type GooglePlace } from '../src/engine/google';
-import { placesToStops } from '../src/engine/places';
+import { effectiveStops, mergeStops, placesToStops } from '../src/engine/places';
 
 // 100 km straight north.
 function line() {
@@ -45,11 +45,47 @@ describe('Google places', () => {
       { id: 'b', displayName: { text: 'Goat St Restaurant' }, location: at(50.4), types: ['restaurant'], addressComponents: city('Radium') },
       { id: 'c', displayName: { text: 'Redstreak Campground' }, location: at(80), types: ['campground'], addressComponents: city('Radium') },
     ].map((g) => googleToElement(g)!);
-    const stops = placesToStops(p, els);
+    const stops = effectiveStops(placesToStops(p, els), {});
     expect(stops.map((s) => s.name)).toEqual(['Radium', 'Redstreak Campground']);
     expect(stops[0].services.hotel && stops[0].services.restaurant).toBe(true);
     expect(stops[0].notes).toContain('From Google Maps');
     expect(stops[0].notes).toContain('Alpen Motel');
     expect(stops[1].services.camp).toBe(true);
+  });
+
+  it('hides hotels below the minimum stars or reviews, but keeps campsites', () => {
+    const p = line();
+    const hotel = (id: string, km: number, rating: number, n: number) =>
+      googleToElement({ id, displayName: { text: id }, location: at(km), types: ['hotel', 'lodging'], rating, userRatingCount: n })!;
+    const els = [
+      hotel('Great Inn', 20, 4.6, 300),
+      hotel('Few Reviews Inn', 40, 4.8, 3),
+      hotel('Grim Motel', 60, 2.9, 500),
+      googleToElement({ id: 'camp', displayName: { text: 'Bush Camp' }, location: at(80), types: ['campground'], rating: 2, userRatingCount: 1 })!,
+    ];
+    const raw = placesToStops(p, els);
+    expect(effectiveStops(raw, {}).map((s) => s.name)).toEqual(['Great Inn', 'Few Reviews Inn', 'Grim Motel', 'Bush Camp']);
+    expect(effectiveStops(raw, { minStars: 4 }).map((s) => s.name)).toEqual(['Great Inn', 'Few Reviews Inn', 'Bush Camp']);
+    const strict = effectiveStops(raw, { minStars: 4, minReviews: 50 });
+    expect(strict.map((s) => s.name)).toEqual(['Great Inn', 'Bush Camp']);
+    expect(strict[0].notes).toContain('4.6★, 300 reviews');
+
+    // Merging keeps every stay, so loosening the filter brings hidden ones back.
+    const merged = mergeStops(p, [], raw).stops;
+    expect(effectiveStops(merged, {}).length).toBe(4);
+  });
+
+  it('keeps a stop with food when its only hotel is filtered out', () => {
+    const p = line();
+    const els = [
+      googleToElement({ id: 'h', displayName: { text: 'Bad Hotel' }, location: at(30), types: ['hotel'], rating: 3, userRatingCount: 40, addressComponents: city('Smallton') })!,
+      googleToElement({ id: 'r', displayName: { text: 'Diner' }, location: at(30.3), types: ['restaurant'], addressComponents: city('Smallton') })!,
+    ];
+    const s = effectiveStops(placesToStops(p, els), { minStars: 4 });
+    expect(s).toHaveLength(1);
+    expect(s[0].name).toBe('Smallton');
+    expect(s[0].services.hotel).toBe(false);
+    expect(s[0].services.restaurant).toBe(true);
+    expect(s[0].notes).toContain('1 lower-rated hidden');
   });
 });
